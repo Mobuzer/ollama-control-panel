@@ -1,0 +1,9 @@
+/target/
+/dist/
+/payload/
+/staging/
+/installer-work/
+*.log
+*.part
+.DS_Store
+Thumbs.db

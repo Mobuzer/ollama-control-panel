@@ -1,0 +1,31 @@
+Ollama 控制面板 · 原生版 · 第三方组件与许可声明
+==================================================
+
+本发行包内含以下第三方组件，它们各自保留原有许可：
+
+1. Ollama（官方引擎 ollama.exe 及 lib\ollama 下的核心库）
+   - 许可：MIT License
+   - 项目：https://github.com/ollama/ollama
+   - 版本：v0.40.24（官方发布版，CPU + Vulkan 精简裁剪，不含 CUDA/ROCm 运行时）
+   - 许可文本：engine\lib\ollama\GO_LICENSE、LLAMA_CPP_LICENSE、LLAMA_CPP_VENDORS_LICENSE、CPP_HTTPLIB_LICENSE
+
+2. llama.cpp / ggml（ggml-*.dll、ggml-cpu-*.dll、vulkan\ggml-vulkan.dll 等推理后端）
+   - 许可：MIT License
+   - 项目：https://github.com/ggml-org/llama.cpp
+   - 许可文本：engine\lib\ollama\LLAMA_CPP_LICENSE、LLAMA_CPP_VENDORS_LICENSE
+
+3. Slint 界面框架 1.19.1（Rust crate：slint / slint-build / slint-macros）
+   - 版权：Copyright © SixtyFPS GmbH
+   - 三重许可：GPL-3.0-only OR Slint Royalty-free 2.0 OR Slint Software 3.0
+   - 项目：https://slint.dev / https://github.com/slint-ui/slint
+   - 本发行包依据 GPL-3.0-only 许可使用 Slint，整体二进制按 GPL-3.0-only 分发；完整许可文本见 licenses\Slint\，对应源码见随包的 source\。
+   - 注意：Slint 以静态链接方式编入 Ollama控制面板.exe。
+
+4. Vulkan 后端附带的 MSVC 运行时 DLL（vcruntime140*.dll、msvcp140*.dll 等）
+   - 属于 Microsoft Visual C++ Redistributable，按 Microsoft 可再分发条款随程序分发。
+
+5. 其他 Rust 依赖（serde、serde_json、ureq、rfd 等及其传递依赖）
+   - 许可：MIT / Apache-2.0 / BSD 等宽松开源许可；完整版本锁定见 source\Cargo.lock。
+
+本程序原创源代码以 MIT License 发布（见 LICENSE-MIT）；由于静态链接 Slint（GPL-3.0-only），
+二进制发行包整体按 GPL-3.0-only 分发（见 LICENSE），并随包附带完整源码（source\）。

@@ -1,0 +1,354 @@
+use serde_json::Value;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::{ollama, settings};
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+pub const PANEL_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn normalize_slug(raw: &str) -> String {
+    let s = raw.trim().trim_end_matches('/');
+    if s.is_empty() {
+        return String::new();
+    }
+    let s = s
+        .strip_prefix("https://github.com/")
+        .or_else(|| s.strip_prefix("http://github.com/"))
+        .or_else(|| s.strip_prefix("github.com/"))
+        .unwrap_or(s);
+    let s = s.trim_end_matches('/').trim_end_matches(".git");
+    let mut parts = s.split('/').filter(|p| !p.is_empty());
+    match (parts.next(), parts.next()) {
+        (Some(owner), Some(repo)) => format!("{owner}/{repo}"),
+        _ => String::new(),
+    }
+}
+
+/// User-facing app update channel (this project's GitHub repository).
+/// Release builds set `PANEL_UPDATE_REPO=owner/repo` at compile time; a local
+/// `data/update-channel.txt` may override it without rebuilding.
+pub fn repo_slug() -> String {
+    let override_path = settings::data_dir().join("update-channel.txt");
+    if let Ok(text) = fs::read_to_string(&override_path) {
+        let slug = normalize_slug(&text);
+        if !slug.is_empty() {
+            return slug;
+        }
+    }
+    normalize_slug(option_env!("PANEL_UPDATE_REPO").unwrap_or(""))
+}
+
+pub fn release_page_url(repo: &str) -> String {
+    if repo.is_empty() {
+        String::new()
+    } else {
+        format!("https://github.com/{repo}/releases/latest")
+    }
+}
+
+/// Which installer/portable build is this running copy?
+pub fn edition() -> &'static str {
+    let meta_path = settings::app_dir().join("engine").join("engine.json");
+    let edition = fs::read_to_string(meta_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.get("edition").and_then(|x| x.as_str()).map(|x| x.to_string()))
+        .unwrap_or_default();
+    match edition.as_str() {
+        "native-nvidia" => "NVIDIA",
+        "native-amd" => "AMD",
+        _ => "CPU",
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Asset {
+    pub name: String,
+    pub url: String,
+    pub size: u64,
+    pub digest: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct LatestInfo {
+    pub tag: String,
+    pub html_url: String,
+    pub asset: Option<Asset>,
+}
+
+fn version_parts(v: &str) -> Vec<u64> {
+    v.trim()
+        .trim_start_matches(['v', 'V'])
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<u64>().ok())
+        .collect()
+}
+
+pub fn is_newer(latest: &str, current: &str) -> bool {
+    let a = version_parts(latest);
+    let b = version_parts(current);
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let n = a.len().max(b.len());
+    for i in 0..n {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
+pub fn check_latest(repo: &str, en: bool) -> Result<LatestInfo, String> {
+    let repo = normalize_slug(repo);
+    if repo.is_empty() {
+        return Err(if en {
+            "Update channel is not configured".to_string()
+        } else {
+            "尚未配置面板更新渠道".to_string()
+        });
+    }
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(20))
+        .build();
+    let resp = agent
+        .get(&url)
+        .set("User-Agent", &format!("OllamaControlPanel/{PANEL_VERSION}"))
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| {
+            if en {
+                format!("Update check failed: {e}")
+            } else {
+                format!("检查面板更新失败：{e}")
+            }
+        })?;
+    let v: Value = resp.into_json().map_err(|e| {
+        if en {
+            format!("Invalid release response: {e}")
+        } else {
+            format!("更新接口返回异常：{e}")
+        }
+    })?;
+    let tag = v
+        .get("tag_name")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if tag.is_empty() {
+        return Err(if en {
+            "Release has no tag".to_string()
+        } else {
+            "Release 缺少版本号".to_string()
+        });
+    }
+    let html_url = v
+        .get("html_url")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let suffix = format!("-{}-installer.exe", edition()).to_ascii_lowercase();
+    let mut asset = None;
+    if let Some(arr) = v.get("assets").and_then(|x| x.as_array()) {
+        for a in arr {
+            let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
+            if name.to_ascii_lowercase().ends_with(&suffix) {
+                let url = a
+                    .get("browser_download_url")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("");
+                if !url.is_empty() {
+                    asset = Some(Asset {
+                        name: name.to_string(),
+                        url: url.to_string(),
+                        size: a.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
+                        digest: a
+                            .get("digest")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    });
+                    break;
+                }
+            }
+        }
+    }
+    Ok(LatestInfo { tag, html_url, asset })
+}
+
+fn sha256_verify(path: &Path, digest: &str, en: bool) -> Result<(), String> {
+    let Some(hash) = digest.strip_prefix("sha256:") else {
+        return Ok(());
+    };
+    let ps = format!(
+        "(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash.ToLower()",
+        path.to_string_lossy().replace('\'', "''")
+    );
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let actual = String::from_utf8_lossy(&out.stdout).trim().to_ascii_lowercase();
+    if actual != hash.to_ascii_lowercase() {
+        return Err(if en {
+            "Installer SHA-256 mismatch; update aborted".to_string()
+        } else {
+            "安装程序 SHA-256 校验不一致，已中止更新".to_string()
+        });
+    }
+    Ok(())
+}
+
+pub fn download_installer<F>(
+    asset: &Asset,
+    download_dir: &Path,
+    en: bool,
+    cancel: &AtomicBool,
+    mut progress: F,
+) -> Result<PathBuf, String>
+where
+    F: FnMut(String, f32),
+{
+    let safe_name = Path::new(&asset.name)
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| format!("OllamaControlPanel-{}-installer.exe", PANEL_VERSION));
+    let safe_name = if safe_name.to_ascii_lowercase().ends_with(".exe") {
+        safe_name
+    } else {
+        format!("{safe_name}.exe")
+    };
+    fs::create_dir_all(download_dir).map_err(|e| e.to_string())?;
+    let final_path = download_dir.join(&safe_name);
+    let part_path = download_dir.join(format!("{safe_name}.part"));
+    let _ = fs::remove_file(&part_path);
+
+    progress(
+        if en {
+            format!("Downloading panel installer ({})…", ollama::fmt_bytes(asset.size))
+        } else {
+            format!("正在下载面板安装程序（{}）…", ollama::fmt_bytes(asset.size))
+        },
+        0.0,
+    );
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(60))
+        .build();
+    let resp = agent
+        .get(&asset.url)
+        .set("User-Agent", &format!("OllamaControlPanel/{PANEL_VERSION}"))
+        .call()
+        .map_err(|e| {
+            if en {
+                format!("Download failed: {e}")
+            } else {
+                format!("下载失败：{e}")
+            }
+        })?;
+    let total = resp
+        .header("Content-Length")
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(asset.size);
+    let mut reader = resp.into_reader();
+    let mut file = File::create(&part_path).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 65536];
+    let mut got: u64 = 0;
+    let mut last_emit = Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            drop(file);
+            let _ = fs::remove_file(&part_path);
+            return Err(if en { "Cancelled".to_string() } else { "已取消".to_string() });
+        }
+        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        got += n as u64;
+        if last_emit.elapsed() > Duration::from_millis(200) {
+            last_emit = Instant::now();
+            let frac = if total > 0 {
+                (got as f32 / total as f32).clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            progress(
+                if en {
+                    format!(
+                        "Downloading panel installer… {} / {}",
+                        ollama::fmt_bytes(got),
+                        if total > 0 { ollama::fmt_bytes(total) } else { "?".into() }
+                    )
+                } else {
+                    format!(
+                        "正在下载面板安装程序… {} / {}",
+                        ollama::fmt_bytes(got),
+                        if total > 0 { ollama::fmt_bytes(total) } else { "?".into() }
+                    )
+                },
+                frac * 0.98,
+            );
+        }
+    }
+    drop(file);
+    if cancel.load(Ordering::Relaxed) {
+        let _ = fs::remove_file(&part_path);
+        return Err(if en { "Cancelled".to_string() } else { "已取消".to_string() });
+    }
+    if !asset.digest.is_empty() {
+        progress(
+            if en { "Verifying SHA-256…".to_string() } else { "正在校验 SHA-256…".to_string() },
+            0.99,
+        );
+        if let Err(e) = sha256_verify(&part_path, &asset.digest, en) {
+            let _ = fs::remove_file(&part_path);
+            return Err(e);
+        }
+    }
+    if final_path.exists() {
+        let _ = fs::remove_file(&final_path);
+    }
+    fs::rename(&part_path, &final_path).map_err(|e| e.to_string())?;
+    progress(
+        if en {
+            format!("Downloaded: {}", final_path.display())
+        } else {
+            format!("下载完成：{}", final_path.display())
+        },
+        1.0,
+    );
+    Ok(final_path)
+}
+
+pub fn launch_installer(path: &Path, en: bool) -> Result<(), String> {
+    let mut cmd = Command::new(path);
+    if let Some(dir) = path.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd.spawn().map_err(|e| {
+        if en {
+            format!("Failed to launch installer: {e}")
+        } else {
+            format!("启动安装程序失败：{e}")
+        }
+    })?;
+    Ok(())
+}

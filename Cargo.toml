@@ -1,0 +1,25 @@
+[package]
+name = "ollama-control-panel"
+version = "1.0.0"
+edition = "2021"
+build = "build.rs"
+description = "Native Ollama Control Panel (Rust + Slint)"
+license = "MIT"
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2.12", features = ["json"] }
+rfd = "0.18"
+
+[build-dependencies]
+slint-build = "1.19.1"
+winresource = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
