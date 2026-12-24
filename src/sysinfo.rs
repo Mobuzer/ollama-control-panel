@@ -18,6 +18,8 @@ pub struct GpuStat {
 pub struct SystemStat {
     pub ram_used_gb: f64,
     pub ram_total_gb: f64,
+    pub commit_limit_gb: f64,
+    pub commit_avail_gb: f64,
     pub gpu_name: String,
     pub gpu_used_mb: u64,
     pub gpu_total_mb: u64,
@@ -43,6 +45,13 @@ extern "system" {
 }
 
 pub fn ram_gb() -> (f64, f64) {
+    ram_and_commit_gb().0
+}
+
+/// Returns ((used_phys, total_phys), (commit_limit, commit_available)).
+/// The page-file fields of MEMORYSTATUSEX are the system-wide commit limit and
+/// available commit charge (physical memory plus page file), not file sizes.
+pub fn ram_and_commit_gb() -> ((f64, f64), (f64, f64)) {
     #[cfg(target_os = "windows")]
     unsafe {
         let mut m = MemoryStatusEx {
@@ -60,10 +69,15 @@ pub fn ram_gb() -> (f64, f64) {
             const GB: f64 = 1024.0 * 1024.0 * 1024.0;
             let total = m.ull_total_phys as f64 / GB;
             let free = m.ull_avail_phys as f64 / GB;
-            return ((total - free).max(0.0), total.max(0.0));
+            let commit_limit = m.ull_total_page_file as f64 / GB;
+            let commit_avail = m.ull_avail_page_file as f64 / GB;
+            return (
+                ((total - free).max(0.0), total.max(0.0)),
+                (commit_limit.max(0.0), commit_avail.max(0.0)),
+            );
         }
     }
-    (0.0, 0.0)
+    ((0.0, 0.0), (0.0, 0.0))
 }
 
 fn nvidia_smi() -> Option<GpuStat> {
@@ -130,12 +144,14 @@ pub fn system_stat() -> SystemStat {
             }
         }
     }
-    let (ram_used, ram_total) = ram_gb();
+    let ((ram_used, ram_total), (commit_limit, commit_avail)) = ram_and_commit_gb();
     let gpu = nvidia_smi();
     let data = if let Some(g) = gpu {
         SystemStat {
             ram_used_gb: ram_used,
             ram_total_gb: ram_total,
+            commit_limit_gb: commit_limit,
+            commit_avail_gb: commit_avail,
             gpu_name: g.name,
             gpu_used_mb: g.used_mb,
             gpu_total_mb: g.total_mb,
@@ -144,6 +160,8 @@ pub fn system_stat() -> SystemStat {
         SystemStat {
             ram_used_gb: ram_used,
             ram_total_gb: ram_total,
+            commit_limit_gb: commit_limit,
+            commit_avail_gb: commit_avail,
             gpu_name: gpu_name_wmi(),
             gpu_used_mb: 0,
             gpu_total_mb: 0,

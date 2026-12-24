@@ -40,6 +40,7 @@ struct RecData {
     detail_zh: String,
     detail_en: String,
     values: Vec<(String, String)>,
+    blocked: bool,
 }
 
 #[derive(Clone)]
@@ -361,6 +362,123 @@ fn context_info(show: Option<&Value>, settings: &settings::Settings) -> ContextI
         cap: cap.max(1),
         source_zh: from_zh.join(" + "),
         source_en: from_en.join(" + "),
+    }
+}
+
+fn json_u64(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_i64().filter(|x| *x > 0).map(|x| x as u64))
+}
+
+fn model_meta_u64(obj: &serde_json::Map<String, Value>, arch: &str, suffix: &str) -> Option<u64> {
+    if !arch.is_empty() {
+        if let Some(n) = obj.get(&format!("{arch}.{suffix}")).and_then(json_u64) {
+            return Some(n);
+        }
+    }
+    let dot = format!(".{suffix}");
+    obj.iter()
+        .find(|(k, _)| k.as_str() == suffix || k.ends_with(&dot))
+        .and_then(|(_, v)| json_u64(v))
+}
+
+#[derive(Clone, Copy, Default)]
+struct KvSpec {
+    blocks: u64,
+    layers: u64,
+    heads_kv: u64,
+    key_dim: u64,
+    value_dim: u64,
+    per_token_bytes: f64,
+}
+
+fn kv_spec(show: Option<&Value>, kv_prec: &str) -> KvSpec {
+    let info = show.and_then(|v| v.get("model_info")).and_then(|x| x.as_object());
+    let arch = info
+        .and_then(|o| o.get("general.architecture"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("");
+    let blocks = info.and_then(|o| model_meta_u64(o, arch, "block_count")).unwrap_or(32).max(1);
+    let interval = info.and_then(|o| model_meta_u64(o, arch, "full_attention_interval")).unwrap_or(0);
+    let layers = if interval > 0 {
+        (blocks + interval - 1) / interval
+    } else {
+        blocks
+    };
+    let head_count = info.and_then(|o| model_meta_u64(o, arch, "attention.head_count")).unwrap_or(0);
+    let heads_kv = info
+        .and_then(|o| model_meta_u64(o, arch, "attention.head_count_kv"))
+        .filter(|n| *n > 0)
+        .or(if head_count > 0 { Some(head_count) } else { None })
+        .unwrap_or(8);
+    let embedding = info.and_then(|o| model_meta_u64(o, arch, "embedding_length")).unwrap_or(0);
+    let derived_dim = if embedding > 0 && head_count > 0 {
+        ((embedding as f64 / head_count as f64).ceil() as u64).max(1)
+    } else {
+        128
+    };
+    let key_dim = info
+        .and_then(|o| model_meta_u64(o, arch, "attention.key_length"))
+        .filter(|n| *n > 0)
+        .unwrap_or(derived_dim);
+    let value_dim = info
+        .and_then(|o| model_meta_u64(o, arch, "attention.value_length"))
+        .filter(|n| *n > 0)
+        .unwrap_or(key_dim);
+    let bytes_elem = match kv_prec.trim().to_ascii_lowercase().as_str() {
+        "q8_0" => 1.0,
+        "q4_0" => 0.5,
+        _ => 2.0,
+    };
+    let per_token_bytes = layers as f64 * heads_kv as f64 * (key_dim + value_dim) as f64 * bytes_elem;
+    KvSpec { blocks, layers, heads_kv, key_dim, value_dim, per_token_bytes }
+}
+
+struct HwLimit {
+    usable_gb: f64,
+    ram_avail_gb: f64,
+    commit_avail_gb: f64,
+    weights_gb: f64,
+    per_ctx_gb: f64,
+    ctx_max: u64,
+    model_fits: bool,
+    kv: KvSpec,
+}
+
+fn hw_ctx_limit(show: Option<&Value>, model_size_bytes: u64, ci: &ContextInfo, settings: &settings::Settings, stat: &sysinfo::SystemStat) -> HwLimit {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let kv_prec = settings.env.get("OLLAMA_KV_CACHE_TYPE").cloned().unwrap_or_else(|| "f16".to_string());
+    let kv = kv_spec(show, &kv_prec);
+    let parallel = settings
+        .env
+        .get("OLLAMA_NUM_PARALLEL")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(1)
+        .clamp(1, 64) as f64;
+    let ram_avail = (stat.ram_total_gb - stat.ram_used_gb).max(0.0);
+    let commit_avail = stat.commit_avail_gb.max(0.0);
+    let usable = if commit_avail > 0.0 {
+        ram_avail.min((commit_avail - 2.0).max(0.0))
+    } else {
+        ram_avail
+    };
+    let weights = model_size_bytes as f64 / GB * 1.08;
+    let per_ctx_gb = kv.per_token_bytes * parallel / GB;
+    let budget = usable - weights - 0.35;
+    let raw_ctx = if per_ctx_gb > 0.0 && budget > 0.0 {
+        ((budget / per_ctx_gb) / 1024.0).floor() * 1024.0
+    } else {
+        0.0
+    };
+    let ctx_max = ci.cap.min(raw_ctx.max(0.0) as u64);
+    let model_fits = usable > 0.0 && weights + 0.35 <= usable;
+    HwLimit { usable_gb: usable, ram_avail_gb: ram_avail, commit_avail_gb: commit_avail, weights_gb: weights, per_ctx_gb, ctx_max, model_fits, kv }
+}
+
+fn ctx_short(n: u64) -> String {
+    if n >= 1024 && n % 1024 == 0 {
+        format!("{}K", n / 1024)
+    } else {
+        n.to_string()
     }
 }
 
@@ -778,6 +896,67 @@ fn lan_url_of(s: &settings::Settings) -> String {
     format!("http://{ip}:{port}\nOpenAI API: http://{ip}:{port}/v1")
 }
 
+const LAN_FIREWALL_RULE: &str = "Ollama LAN Panel";
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn ps_utf16_base64(script: &str) -> String {
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for u in script.encode_utf16() {
+        bytes.push((u & 0xFF) as u8);
+        bytes.push((u >> 8) as u8);
+    }
+    base64_encode(&bytes)
+}
+
+/// Run a PowerShell script elevated (UAC) and wait for it. The script body is
+/// UTF-16/Base64 encoded so no quoting or path-encoding issues can creep in.
+fn run_elevated_ps(script: &str) -> Result<(), String> {
+    let b64 = ps_utf16_base64(script);
+    let outer = format!(
+        "$p = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','{b64}' -Verb RunAs -WindowStyle Hidden -PassThru -Wait; if ($p) {{ exit $p.ExitCode }} else {{ exit 1 }}"
+    );
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &outer]);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    match cmd.output() {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(if err.is_empty() { format!("exit code {:?}", out.status.code()) } else { err })
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn firewall_apply_lan(port: u16) -> Result<(), String> {
+    let script = format!(
+        "$ErrorActionPreference='SilentlyContinue'\r\nnetsh advfirewall firewall delete rule name=\"{LAN_FIREWALL_RULE}\" | Out-Null\r\nnetsh advfirewall firewall add rule name=\"{LAN_FIREWALL_RULE}\" dir=in action=allow protocol=TCP localport={port} remoteip=localsubnet profile=any enable=yes | Out-Null\r\nexit $LASTEXITCODE"
+    );
+    run_elevated_ps(&script)
+}
+
+fn firewall_remove_lan() -> Result<(), String> {
+    let script = format!(
+        "$ErrorActionPreference='SilentlyContinue'\r\nnetsh advfirewall firewall delete rule name=\"{LAN_FIREWALL_RULE}\" | Out-Null\r\nexit 0"
+    );
+    run_elevated_ps(&script)
+}
+
 fn render_settings(ui: &AppWindow, st: &mut AppState) {
     let s = &st.settings;
     ui.set_set_host(s.host.clone().into());
@@ -864,6 +1043,8 @@ fn render_engine(ui: &AppWindow, st: &mut AppState) {
 
 fn render_scan(ui: &AppWindow, st: &AppState) {
     let en = st.settings.en;
+    let target = PathBuf::from(st.settings.effective_models_dir());
+    let target_free = free_space_bytes(&target);
     let rows: Vec<ScanRow> = st
         .scan_items
         .iter()
@@ -879,7 +1060,20 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
                 meta.push_str(" · ");
                 meta.push_str(&e.note);
             }
-            let (action, can_import, busy, done, failed) = match e.state.as_str() {
+            let need = required_space_bytes(e.size);
+            let no_space = target_free.map(|f| need > f).unwrap_or(false);
+            if no_space && (e.state == "ready" || e.state == "error") {
+                if let Some(f) = target_free {
+                    meta.push_str(&format!(
+                        " · {} {}，{} {}",
+                        l(en, "需释放", "release"),
+                        ollama::fmt_bytes(need.saturating_sub(f)),
+                        l(en, "可用", "free"),
+                        ollama::fmt_bytes(f)
+                    ));
+                }
+            }
+            let (mut action, mut can_import, busy, done, failed) = match e.state.as_str() {
                 "ready" => (l(en, "导入", "Import"), true, false, false, false),
                 "busy" => (l(en, "导入中…", "Importing…"), false, true, false, false),
                 "done" => (l(en, "已导入", "Imported"), false, false, true, false),
@@ -887,6 +1081,10 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
                 "error" => (l(en, "重试", "Retry"), true, false, false, true),
                 _ => (l(en, "导入", "Import"), true, false, false, false),
             };
+            if no_space && can_import {
+                can_import = false;
+                action = l(en, "空间不足", "No space");
+            }
             ScanRow {
                 idx: i as i32,
                 name: e.name.clone().into(),
@@ -1166,18 +1364,13 @@ fn compute_recs(st: &mut AppState) {
     let en = st.settings.en;
     let stat = sysinfo::system_stat();
     let vram_gb = stat.gpu_total_mb as f64 / 1024.0;
-    let ram_avail_gb = (stat.ram_total_gb - stat.ram_used_gb).max(0.0);
-    let size_gb = model.as_ref().map(|m| m.size as f64 / 1024.0 / 1024.0 / 1024.0).unwrap_or(0.0);
-    let blocks = show
-        .as_ref()
-        .and_then(|v| v.get("model_info").and_then(|x| x.as_object()))
-        .and_then(|o| o.iter().find(|(k, _)| k.ends_with(".block_count")).and_then(|(_, v)| v.as_u64()))
-        .unwrap_or(32)
-        .max(1);
-    let kv_per_tok_kb = blocks as f64 * 4.0;
+    let size_bytes = model.as_ref().map(|m| m.size).unwrap_or(0);
+    let size_gb = size_bytes as f64 / 1024.0 / 1024.0 / 1024.0;
+    let lim = hw_ctx_limit(show.as_ref(), size_bytes, &ci, &st.settings, &stat);
+    let blocks = lim.kv.blocks;
     let est_for = |ctx: u64, gpu_layers: i32| -> (f64, i64) {
-        let kv = ctx as f64 * kv_per_tok_kb / 1024.0 / 1024.0;
-        let weights = size_gb * 1.08;
+        let kv = lim.per_ctx_gb * ctx as f64;
+        let weights = lim.weights_gb;
         let total = weights + kv + 0.35;
         let layers = if gpu_layers == -1 {
             ((total / weights.max(0.01)) * blocks as f64).ceil() as i64
@@ -1192,9 +1385,9 @@ fn compute_recs(st: &mut AppState) {
         if vram_gb <= 0.0 || size_gb <= 0.0 {
             return 0;
         }
-        let kv = ctx as f64 * kv_per_tok_kb / 1024.0 / 1024.0;
+        let kv = lim.per_ctx_gb * ctx as f64;
         let usable = vram_gb * headroom - kv - 0.35;
-        let weights = size_gb * 1.08;
+        let weights = lim.weights_gb;
         if usable >= weights {
             -1
         } else if usable <= 0.0 {
@@ -1204,30 +1397,50 @@ fn compute_recs(st: &mut AppState) {
             ((frac * blocks as f64).floor() as i32).clamp(0, blocks as i32)
         }
     };
-    let ctx_save = 4096u64.min(ci.cap);
-    let ctx_bal = 8192u64.min(ci.cap);
-    let ctx_full = 32768u64.min(ci.cap);
-    let gpu_save = pick_layers(ctx_save, 0.75);
-    let gpu_bal = pick_layers(ctx_bal, 0.88);
-    let gpu_full = pick_layers(ctx_full, 0.95);
-    let tier_data = [
-        ("saving", ctx_save, gpu_save, 128u64, 1024u64, "省显存", "VRAM saver", "少占显存，优先保证能跑起来；适合边干别的边用。", "Lowest memory footprint; best while running other apps."),
-        ("balanced", ctx_bal, gpu_bal, 256u64, 2048u64, "均衡 · 推荐", "Balanced · Recommended", "日常对话和写作用的推荐档，显存和上下文折中。", "Recommended for daily chat and writing; balanced VRAM and context."),
-        ("full", ctx_full, gpu_full, 512u64, 4096u64.min(ctx_full), "满血", "Full", "尽量用满上下文和批大小；显存吃紧时会回退到内存，速度变慢。", "Maximizes context and batch size; may spill to RAM and slow down."),
+    let base_save = 4096u64.min(ci.cap);
+    let base_bal = 8192u64.min(ci.cap);
+    let base_full = 32768u64.min(ci.cap);
+    let tier_defs = [
+        ("saving", base_save, 128u64, 1024u64, "省显存", "VRAM saver", "少占显存，优先保证能跑起来；适合边干别的边用。", "Lowest memory footprint; best while running other apps."),
+        ("balanced", base_bal, 256u64, 2048u64, "均衡 · 推荐", "Balanced · Recommended", "日常对话和写作用的推荐档，显存和上下文折中。", "Recommended for daily chat and writing; balanced VRAM and context."),
+        ("full", base_full, 512u64, 4096u64, "满血", "Full", "尽量用满上下文和批大小；显存吃紧时会回退到内存，速度变慢。", "Maximizes context and batch size; may spill to RAM and slow down."),
     ];
     let parallel = st.settings.env.get("OLLAMA_NUM_PARALLEL").cloned().unwrap_or_else(|| "1".to_string());
     let kv_prec = st.settings.env.get("OLLAMA_KV_CACHE_TYPE").cloned().unwrap_or_else(|| "f16".to_string());
+    let mut note_zh = String::new();
+    let mut note_en = String::new();
+    if let Some(m) = ci.modelfile {
+        note_zh = format!(" · 模型自带 num_ctx = {m}，将作为默认值生效");
+        note_en = format!(" · model default num_ctx = {m} applies as default");
+    }
     let banner_zh = format!(
-        "当前并发 OLLAMA_NUM_PARALLEL = {}（只读，不改环境变量）· KV 精度 {} · 显存 {:.1} GB / 可用内存 {:.1} GB · 模型 {:.2} GB · Ollama 上限 {}（来源：{}）",
-        parallel, kv_prec, vram_gb, ram_avail_gb, size_gb, ci.cap, ci.source_zh
+        "当前并发 OLLAMA_NUM_PARALLEL = {}（只读，不改环境变量）· KV 精度 {} · 可用内存 {:.1} GB（空闲物理 {:.1} GB / 提交可用 {:.1} GB）· 显存 {:.1} GB · 模型 {:.2} GB · Ollama 上限 {}（来源：{}）{}",
+        parallel, kv_prec, lim.usable_gb, lim.ram_avail_gb, lim.commit_avail_gb, vram_gb, size_gb, ci.cap, ci.source_zh, note_zh
     );
     let banner_en = format!(
-        "OLLAMA_NUM_PARALLEL = {} (read-only) · KV precision {} · VRAM {:.1} GB / free RAM {:.1} GB · model {:.2} GB · Ollama cap {} (from {})",
-        parallel, kv_prec, vram_gb, ram_avail_gb, size_gb, ci.cap, ci.source_en
+        "OLLAMA_NUM_PARALLEL = {} (read-only) · KV precision {} · usable RAM {:.1} GB (free physical {:.1} GB / commit available {:.1} GB) · VRAM {:.1} GB · model {:.2} GB · Ollama cap {} (from {}){}",
+        parallel, kv_prec, lim.usable_gb, lim.ram_avail_gb, lim.commit_avail_gb, vram_gb, size_gb, ci.cap, ci.source_en, note_en
     );
-        let mut recs = Vec::new();
-    for (key, ctx, num_gpu, num_batch, num_predict, nz, ne, dz, de) in tier_data {
-        let (est, gpu_layers_est) = est_for(ctx, num_gpu);
+    let mut recs = Vec::new();
+    for (key, base_ctx, num_batch, base_predict, nz, ne, dz, de) in tier_defs {
+        let mut ctx = base_ctx.min(lim.ctx_max.max(512));
+        let truncated = base_ctx > lim.ctx_max && lim.ctx_max >= 512;
+        let mut blocked = !lim.model_fits || lim.ctx_max < 512;
+        if ctx < 512 {
+            ctx = 512;
+            blocked = true;
+        }
+        let full_layers = pick_layers(ctx, 0.95);
+        let gpu_layers_est = if full_layers == -1 { blocks as i32 } else { full_layers.max(0) };
+        let num_gpu = match key {
+            "saving" => pick_layers(ctx, 0.75),
+            "balanced" => pick_layers(ctx, 0.88),
+            _ => full_layers,
+        };
+        let est = est_for(ctx, num_gpu).0;
+        if lim.model_fits && est > lim.usable_gb + 0.05 {
+            blocked = true;
+        }
         let gpu_txt = if num_gpu == -1 {
             l(en, "全部层放显存 (-1)", "all layers on GPU (-1)")
         } else if num_gpu == 0 {
@@ -1235,18 +1448,29 @@ fn compute_recs(st: &mut AppState) {
         } else {
             format!("{} {}/{}", l(en, "GPU", "GPU"), num_gpu, blocks)
         };
-        let d_zh = format!(
-            "上下文 {} · {} · 批 {} · 输出≤{} · 预计占用 {:.1} GB / 显存 {:.1} GB（约 {} 层在显存）{}",
-            ctx, gpu_txt, num_batch, num_predict, est, vram_gb, gpu_layers_est,
-            if vram_gb > 0.0 && est > vram_gb { "；超出显存的部分会回退到内存，速度变慢" } else { "" }
+        let num_predict = base_predict.min(ctx);
+        let mut trunc_zh = String::new();
+        let mut trunc_en = String::new();
+        if truncated {
+            trunc_zh = format!("；受内存限制，{}已降至 {}", nz, ctx_short(ctx));
+            trunc_en = format!("; memory-limited: {} reduced to {}", ne, ctx_short(ctx));
+        }
+        let spill_zh = if vram_gb > 0.0 && est > vram_gb { "；超出显存的部分会回退到内存，速度变慢" } else { "" };
+        let spill_en = if vram_gb > 0.0 && est > vram_gb { "; overflow spills to RAM and slows down" } else { "" };
+        let mut d_zh = format!(
+            "上下文 {} · {} · 批 {} · 输出≤{} · 预计占用 {:.1} GB / 可用 {:.1} GB（显存 {:.1} GB，约 {} 层在显存）{}{}",
+            ctx, gpu_txt, num_batch, num_predict, est, lim.usable_gb, vram_gb, gpu_layers_est, trunc_zh, spill_zh
         );
-        let d_en = format!(
-            "Context {} · {} · batch {} · max out ≤{} · estimated {:.1} GB / VRAM {:.1} GB (~{} layers on GPU){}",
+        let mut d_en = format!(
+            "Context {} · {} · batch {} · max out ≤{} · estimated {:.1} GB / usable {:.1} GB (VRAM {:.1} GB, ~{} layers on GPU){}{}",
             ctx,
             if num_gpu == -1 { "all layers on GPU (-1)".to_string() } else if num_gpu == 0 { "CPU (0 layers)".to_string() } else { format!("GPU {}/{}", num_gpu, blocks) },
-            num_batch, num_predict, est, vram_gb, gpu_layers_est,
-            if vram_gb > 0.0 && est > vram_gb { "; overflow spills to RAM and slows down" } else { "" }
+            num_batch, num_predict, est, lim.usable_gb, vram_gb, gpu_layers_est, trunc_en, spill_en
         );
+        if blocked {
+            d_zh = format!("{}{}", l(en, "不可用：可用内存不足，无法安全保存此档 · ", "Unavailable: not enough usable memory to save this tier · "), d_zh);
+            d_en = format!("{}{}", l(en, "不可用：可用内存不足，无法安全保存此档 · ", "Unavailable: not enough usable memory to save this tier · "), d_en);
+        }
         recs.push(RecData {
             key: key.to_string(),
             name_zh: nz.to_string(),
@@ -1259,11 +1483,11 @@ fn compute_recs(st: &mut AppState) {
                 ("num_batch".to_string(), num_batch.to_string()),
                 ("num_predict".to_string(), num_predict.to_string()),
             ],
+            blocked,
         });
     }
     st.recs = recs;
-    let _ = banner_zh;
-    let _ = banner_en;
+    let _ = &raw;
     st.recs.insert(0, RecData {
         key: "__banner__".to_string(),
         name_zh: banner_zh,
@@ -1271,6 +1495,7 @@ fn compute_recs(st: &mut AppState) {
         detail_zh: String::new(),
         detail_en: String::new(),
         values: Vec::new(),
+        blocked: false,
     });
 }
 
@@ -1294,6 +1519,7 @@ fn render_recs(ui: &AppWindow, st: &AppState) {
             name_en: r.name_en.clone().into(),
             detail_zh: r.detail_zh.clone().into(),
             detail_en: r.detail_en.clone().into(),
+            blocked: r.blocked,
         })
         .collect();
     ui.set_recs(ModelRc::new(VecModel::from(rows)));
@@ -1302,15 +1528,19 @@ fn render_recs(ui: &AppWindow, st: &AppState) {
 fn spawn_chat_options(st: &AppState, model: &str) -> serde_json::Map<String, Value> {
     let ci = context_info(st.show.as_ref(), &st.settings);
     let mut opts = st.settings.model_params.get(model).cloned().unwrap_or_default();
+    let size_bytes = model_by_name(&st.models, model).map(|m| m.size).unwrap_or(0);
+    let stat = sysinfo::system_stat();
+    let lim = hw_ctx_limit(st.show.as_ref(), size_bytes, &ci, &st.settings, &stat);
+    let ctx_cap = if lim.model_fits && lim.ctx_max >= 512 { ci.cap.min(lim.ctx_max) } else { ci.cap.max(512).min(512) };
     if let Some(v) = opts.get_mut("num_ctx") {
         if let Ok(n) = v.trim().parse::<u64>() {
-            *v = n.clamp(512, ci.cap.max(512)).to_string();
+            *v = n.clamp(512, ctx_cap.max(512)).to_string();
         }
     }
     let eff_ctx = opts
         .get("num_ctx")
         .and_then(|x| x.parse::<u64>().ok())
-        .unwrap_or(ci.cap.min(8192));
+        .unwrap_or(ctx_cap.min(8192));
     for (k, v) in opts.iter_mut() {
         if k == "num_predict" {
             if let Ok(n) = v.trim().parse::<u64>() {
@@ -1739,6 +1969,7 @@ fn main() {
         let ui_c = ui.clone();
         let state_c = state.clone();
         ui.on_dialog_cancel(move || {
+            let kind = ui_c.get_dialog_kind();
             let busy = {
                 let st = lock(&state_c);
                 st.dialog_busy
@@ -1747,6 +1978,9 @@ fn main() {
                 lock(&state_c).dialog_cancel.store(true, Ordering::Relaxed);
                 ui_c.set_dialog_status(l(lock(&state_c).settings.en, "正在取消…", "Cancelling…").into());
             } else {
+                if kind == 7 {
+                    ui_c.set_set_lan(false);
+                }
                 close_dialog(&ui_c, &state_c);
             }
         });
@@ -2047,6 +2281,56 @@ fn main() {
                         });
                     });
                 }
+                7 => {
+                    let (old, port, ui_weak, state_t) = {
+                        let mut st = lock(&state_c);
+                        st.dialog_busy = true;
+                        (st.settings.clone(), st.settings.port(), ui_c.as_weak(), state_c.clone())
+                    };
+                    ui_c.set_dialog_busy(true);
+                    set_status(l(en, "正在请求管理员权限并设置防火墙规则…", "Requesting administrator approval and configuring the firewall rule…"));
+                    thread::spawn(move || {
+                        let res = firewall_apply_lan(port);
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                ui.set_dialog_busy(false);
+                                let en = lock(&state_t).settings.en;
+                                match res {
+                                    Ok(()) => {
+                                        {
+                                            let mut st = lock(&state_t);
+                                            st.dialog_busy = false;
+                                        }
+                                        ui.set_dialog_kind(0);
+                                        let mut new_s = old.clone();
+                                        new_s.lan = true;
+                                        new_s.env.remove("OLLAMA_HOST");
+                                        new_s.env.remove("OLLAMA_ORIGINS");
+                                        let port = new_s.port();
+                                        let task_zh = format!("正在开启局域网访问（仅限本机网段，端口 {port}）…");
+                                        let task_en = format!("Enabling LAN access (local subnet only, port {port})…");
+                                        let success_zh = format!("局域网访问已开启：{}（仅限本机网段；无密码，用完请关闭）", lan_url_of(&new_s).replace('\n', " · "));
+                                        let success_en = format!("LAN access enabled: {} (local subnet only; no password; turn it off after use)", lan_url_of(&new_s).replace('\n', " · "));
+                                        spawn_settings_task(ui.as_weak(), state_t.clone(), new_s, old, true, success_zh, success_en, task_zh, task_en);
+                                    }
+                                    Err(e) => {
+                                        {
+                                            let mut st = lock(&state_t);
+                                            st.dialog_busy = false;
+                                        }
+                                        ui.set_set_lan(false);
+                                        let msg = l(
+                                            en,
+                                            &format!("未能开启：没有拿到管理员权限，或防火墙规则创建失败（{e}）。局域网仍保持关闭。"),
+                                            &format!("Could not enable LAN access: administrator approval was denied or firewall rule creation failed ({e}). LAN access remains off."),
+                                        );
+                                        ui.set_dialog_status(msg.into());
+                                    }
+                                }
+                            }
+                        });
+                    });
+                }
                 _ => {}
             }
         });
@@ -2101,6 +2385,29 @@ fn main() {
             let ci = context_info(st.show.as_ref(), &st.settings);
             let orig = param_original(def, &raw, &ci);
             let v = val.trim().to_string();
+            if key == "num_ctx" {
+                if let Ok(n) = v.parse::<u64>() {
+                    let stat = sysinfo::system_stat();
+                    let size_bytes = model_by_name(&st.models, &name).map(|m| m.size).unwrap_or(0);
+                    let lim = hw_ctx_limit(st.show.as_ref(), size_bytes, &ci, &st.settings, &stat);
+                    let cap = if lim.model_fits && lim.ctx_max >= 512 { lim.ctx_max } else { 0 };
+                    if n < 512 || n > cap {
+                        let en = st.settings.en;
+                        let msg = if cap == 0 {
+                            l(en, "可用内存不足，无法保存这个上下文设置", "Not enough usable memory; this context value was not saved")
+                        } else {
+                            l(
+                                en,
+                                &format!("上下文 {} 超过当前硬件允许的上限 {}（可用 {:.1} GB），未保存", n, cap, lim.usable_gb),
+                                &format!("Context {} exceeds the hardware limit {} (usable {:.1} GB); not saved", n, cap, lim.usable_gb),
+                            )
+                        };
+                        drop(st);
+                        ui_c.set_notice(msg.into());
+                        return;
+                    }
+                }
+            }
             let v_ui = val.clone();
             let overlaps = {
                 let m = st.settings.model_params.entry(name.clone()).or_default();
@@ -2241,6 +2548,11 @@ fn main() {
             }
             let name = st.selected.clone();
             let Some(rec) = st.recs.iter().find(|r| r.key == key).cloned() else { return; };
+            if rec.blocked {
+                let en = st.settings.en;
+                ui_c.set_notice(l(en, "该档位超出当前可用内存，无法应用", "This tier exceeds usable memory and cannot be applied").into());
+                return;
+            }
             {
                 let m = st.settings.model_params.entry(name.clone()).or_default();
                 for (k, v) in &rec.values {
@@ -2767,44 +3079,55 @@ fn main() {
         let ui_c = ui.clone();
         let state_c = state.clone();
         ui.on_settings_lan_toggle(move |v| {
-            let (old, en) = {
-                let st = lock(&state_c);
-                (st.settings.clone(), st.settings.en)
-            };
-            let mut new_s = old.clone();
-            new_s.lan = v;
-            new_s.env.remove("OLLAMA_HOST");
-            new_s.env.remove("OLLAMA_ORIGINS");
-            let port = new_s.port();
-            let task_zh = if v { format!("正在开启局域网访问（端口 {port}）…") } else { "正在关闭局域网访问…".to_string() };
-            let task_en = if v { format!("Enabling LAN access (port {port})…") } else { "Disabling LAN access…".to_string() };
-            let success_zh = if v {
-                format!("局域网访问已开启：{}（无密码，用完请关闭）", lan_url_of(&new_s).replace('\n', " · "))
-            } else {
-                "局域网访问已关闭，已还原为 127.0.0.1".to_string()
-            };
-            let success_en = if v {
-                format!("LAN access enabled: {} (no password; turn it off after use)", lan_url_of(&new_s).replace('\n', " · "))
-            } else {
-                "LAN access disabled; restored to 127.0.0.1".to_string()
-            };
             if v {
+                // Never turn LAN on directly: ask for confirmation first.
+                ui_c.set_set_lan(false);
+                let ui_weak = ui_c.as_weak();
+                let state_w = state_c.clone();
+                let port = { lock(&state_c).settings.port() };
                 thread::spawn(move || {
-                    let mut cmd = Command::new("netsh");
-                    cmd.args(["advfirewall", "firewall", "add", "rule", "name=Ollama LAN Panel", "dir=in", "action=allow", "protocol=TCP", &format!("localport={port}")]);
-                    cmd.creation_flags(CREATE_NO_WINDOW);
-                    let _ = cmd.output();
+                    let (ip, prefix) = settings::local_lan_info();
+                    let subnet = settings::ipv4_network(&ip, prefix);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui_weak.upgrade() {
+                            let en = lock(&state_w).settings.en;
+                            let hint_zh = format!(
+                                "本机局域网 IP：{ip}\n当前网段：{subnet}\n\n开启后，同网段任何设备都能使用你的模型（无密码），也能下载或删除模型。Windows 防火墙只放行该网段访问端口 {port}；需要管理员批准，关闭或卸载时会删除规则。"
+                            );
+                            let hint_en = format!(
+                                "Local LAN IP: {ip}\nCurrent subnet: {subnet}\n\nOnce enabled, any device on this subnet can use your models (no password) and pull or delete models. Windows Firewall will only allow this subnet to reach port {port}; administrator approval is required, and the rule is removed when disabled or uninstalled."
+                            );
+                            spawn_dialog_open(&ui, &state_w, 7, "开启局域网访问？", "Enable LAN access?", &hint_zh, &hint_en, "", "", "", false);
+                            ui.set_set_lan(false);
+                        }
+                    });
                 });
             } else {
+                // Closing never asks for confirmation: restore 127.0.0.1 right away,
+                // then try to remove the firewall rule (may prompt for elevation).
+                let old = { lock(&state_c).settings.clone() };
+                let mut new_s = old.clone();
+                new_s.lan = false;
+                new_s.env.remove("OLLAMA_HOST");
+                new_s.env.remove("OLLAMA_ORIGINS");
+                let success_zh = "局域网访问已关闭，已还原为 127.0.0.1".to_string();
+                let success_en = "LAN access disabled; restored to 127.0.0.1".to_string();
+                let task_zh = "正在关闭局域网访问…".to_string();
+                let task_en = "Disabling LAN access…".to_string();
+                spawn_settings_task(ui_c.as_weak(), state_c.clone(), new_s, old, true, success_zh, success_en, task_zh, task_en);
+                let fw_ui = ui_c.as_weak();
+                let fw_state = state_c.clone();
                 thread::spawn(move || {
-                    let mut cmd = Command::new("netsh");
-                    cmd.args(["advfirewall", "firewall", "delete", "rule", "name=Ollama LAN Panel"]);
-                    cmd.creation_flags(CREATE_NO_WINDOW);
-                    let _ = cmd.output();
+                    if let Err(e) = firewall_remove_lan() {
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = fw_ui.upgrade() {
+                                let en = lock(&fw_state).settings.en;
+                                ui.set_notice(l(en, &format!("局域网已关闭，但删除防火墙规则失败：{e}"), &format!("LAN disabled, but removing the firewall rule failed: {e}")).into());
+                            }
+                        });
+                    }
                 });
             }
-            let ui_weak = ui_c.as_weak();
-            spawn_settings_task(ui_weak, state_c.clone(), new_s, old, true, success_zh, success_en, task_zh, task_en);
         });
     }
     {
@@ -3379,6 +3702,29 @@ fn main() {
         }
     }
 
+    {
+        let (lan, port, _en) = {
+            let st = lock(&state);
+            (st.settings.lan, st.settings.port(), st.settings.en)
+        };
+        if lan {
+            // Upgraded from an older version: rebuild the firewall rule so it is
+            // restricted to LocalSubnet instead of allowing every remote address.
+            let ui_weak = ui.as_weak();
+            let state_w = state.clone();
+            thread::spawn(move || {
+                if let Err(e) = firewall_apply_lan(port) {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui_weak.upgrade() {
+                            let en = lock(&state_w).settings.en;
+                            ui.set_notice(l(en, &format!("局域网已开启，但重建受限防火墙规则失败（可能需要管理员权限）：{e}"), &format!("LAN is on, but rebuilding the restricted firewall rule failed (administrator approval may be required): {e}")).into());
+                        }
+                    });
+                }
+            });
+        }
+    }
+
     if ui.run().is_err() {
         eprintln!("Slint event loop failed");
     }
@@ -3878,7 +4224,14 @@ extern "system" {
 
 fn free_space_bytes(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
-    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let mut cur = path;
+    while !cur.exists() {
+        match cur.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => cur = parent,
+            _ => break,
+        }
+    }
+    let mut wide: Vec<u16> = cur.as_os_str().encode_wide().collect();
     wide.push(0);
     let mut free: u64 = 0;
     let mut total: u64 = 0;
@@ -3888,6 +4241,29 @@ fn free_space_bytes(path: &Path) -> Option<u64> {
         Some(free)
     } else {
         None
+    }
+}
+
+fn required_space_bytes(need: u64) -> u64 {
+    need.saturating_mul(11) / 10
+}
+
+fn space_error_msg(en: bool, required: u64, free: u64) -> String {
+    let release = required.saturating_sub(free);
+    if en {
+        format!(
+            "Not enough disk space: need {} (including 10% margin), free {}, release at least {}",
+            ollama::fmt_bytes(required),
+            ollama::fmt_bytes(free),
+            ollama::fmt_bytes(release)
+        )
+    } else {
+        format!(
+            "目标盘空间不足：需要 {}（含 10% 余量），可用 {}，还需释放 {}",
+            ollama::fmt_bytes(required),
+            ollama::fmt_bytes(free),
+            ollama::fmt_bytes(release)
+        )
     }
 }
 
@@ -3961,7 +4337,7 @@ fn copy_manifest_atomic(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn import_store_entry(entry: &ScanEntry, target: &Path, cancel: &Arc<AtomicBool>, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
+fn import_store_entry(entry: &ScanEntry, target: &Path, cancel: &Arc<AtomicBool>, en: bool, progress: &mut dyn FnMut(f32)) -> Result<(), String> {
     let mut needed: Vec<(PathBuf, PathBuf, u64)> = Vec::new();
     let mut total_bytes = 0u64;
     for d in &entry.digests {
@@ -3980,14 +4356,9 @@ fn import_store_entry(entry: &ScanEntry, target: &Path, cancel: &Arc<AtomicBool>
     }
     if total_bytes > 0 {
         if let Some(free) = free_space_bytes(target) {
-            if free < total_bytes.saturating_add(128 * 1024 * 1024) {
-                return Err(format!(
-                    "{} {}，{} {}",
-                    l(false, "磁盘空间不足：需要", "Not enough disk space: need"),
-                    ollama::fmt_bytes(total_bytes),
-                    l(false, "可用", "free"),
-                    ollama::fmt_bytes(free)
-                ));
+            let required = required_space_bytes(total_bytes);
+            if free < required {
+                return Err(space_error_msg(en, required, free));
             }
         }
     }
@@ -4150,19 +4521,16 @@ fn start_scan_import(ui: &AppWindow, state: &Arc<Mutex<AppState>>, idx: usize) {
             }
         };
         let res: Result<(), String> = if entry.kind == "ollama" {
-            import_store_entry(&entry, &target, &cancel, &mut progress_cb)
+            import_store_entry(&entry, &target, &cancel, en, &mut progress_cb)
         } else {
             let path_s = entry.gguf_path.to_string_lossy().to_string();
             let need = entry.size;
             let free = free_space_bytes(&target);
             let mut pre_err: Option<String> = None;
             if let Some(f) = free {
-                if need > 0 && f < need.saturating_add(128 * 1024 * 1024) {
-                    pre_err = Some(if en {
-                        format!("Not enough disk space: need {}, free {}", ollama::fmt_bytes(need), ollama::fmt_bytes(f))
-                    } else {
-                        format!("磁盘空间不足：需要 {}，可用 {}", ollama::fmt_bytes(need), ollama::fmt_bytes(f))
-                    });
+                let required = required_space_bytes(need);
+                if need > 0 && f < required {
+                    pre_err = Some(space_error_msg(en, required, f));
                 }
             }
             if let Some(e) = pre_err {

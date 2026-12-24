@@ -41,6 +41,7 @@ export struct RecTier {
     name-en: string,
     detail-zh: string,
     detail-en: string,
+    blocked: bool,
 }
 
 export struct ScanRow {
@@ -1827,7 +1828,7 @@ export component AppWindow inherits Window {
                                                 Text { text: root.lan-url; font-size: 12px; font-family: "Consolas"; color: #202633; wrap: TextWrap.word-wrap; }
                                             }
                                         }
-                                        HintText { text: root.en ? "No password: anyone on the same LAN can call or delete models. Enable only on trusted home Wi-Fi and turn it off afterwards." : "没有密码：同一 Wi-Fi 下任何设备都能调用、删除或下载模型。只在可信家庭网络开启，用完关掉。第一次开启时 Windows 防火墙可能弹确认。"; }
+                                        HintText { text: root.en ? "No password: any device on the same LAN segment can call, delete or pull models. When enabling, Windows firewall only allows your local subnet (requires administrator approval). Enable only on trusted Wi-Fi and turn it off afterwards." : "没有密码：同一网段下任何设备都能调用、删除或下载模型。开启时只放行本机所在网段，需要管理员批准防火墙规则；请只在可信网络开启，用完关掉。"; }
                                     }
                                 }
 
@@ -2171,8 +2172,8 @@ export component AppWindow inherits Window {
         Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 620px;
-            height: min(root.height - 96px, 180px + root.recs.length * 104px);
+            width: 640px;
+            height: min(root.height - 96px, 196px + root.recs.length * 120px);
             background: #FFFFFF;
             border-radius: 18px;
             border-width: 1px;
@@ -2221,12 +2222,12 @@ export component AppWindow inherits Window {
                         spacing: 9px;
                         alignment: start;
                         for t in root.recs : Rectangle {
-                            height: 100px;
+                            height: 114px;
                             width: rec-sv.visible-width - 4px;
                             border-width: 1px;
-                            border-color: #E7EAF0;
+                            border-color: t.blocked ? #F0B4BB : #E7EAF0;
                             border-radius: 12px;
-                            background: #FFFFFF;
+                            background: t.blocked ? #FFF7F8 : #FFFFFF;
                             rec-card := VerticalLayout {
                                 x: 0px;
                                 y: 0px;
@@ -2242,10 +2243,10 @@ export component AppWindow inherits Window {
                                     height: 30px;
                                     spacing: 8px;
                                     cross-axis-alignment: center;
-                                    Text { text: root.en ? t.name-en : t.name-zh; font-size: 13px; font-weight: 600; color: #202633; horizontal-stretch: 1; overflow: elide; }
-                                    Btn { label: root.en ? "Apply this tier" : "应用此档"; small: true; primary: true; clicked => { root.apply-rec(t.key); } }
+                                    Text { text: root.en ? t.name-en : t.name-zh; font-size: 13px; font-weight: 600; color: t.blocked ? #A5313D : #202633; horizontal-stretch: 1; overflow: elide; }
+                                    Btn { label: root.en ? "Apply this tier" : "应用此档"; small: true; primary: !t.blocked; active: !t.blocked; clicked => { root.apply-rec(t.key); } }
                                 }
-                                Text { text: root.en ? t.detail-en : t.detail-zh; font-size: 11px; color: #697384; wrap: TextWrap.word-wrap; height: 36px; vertical-alignment: top; }
+                                Text { text: root.en ? t.detail-en : t.detail-zh; font-size: 11px; color: t.blocked ? #A5313D : #697384; wrap: TextWrap.word-wrap; height: 50px; vertical-alignment: top; }
                             }
                         }
                     }
@@ -2431,10 +2432,12 @@ export component AppWindow inherits Window {
                         active: root.dialog-kind == 6 ? true : !root.dialog-busy;
                         clicked => { root.dialog-cancel(); }
                     }
-                    if root.dialog-kind == 1 || root.dialog-kind == 2 || root.dialog-kind == 3 || root.dialog-kind == 4 || root.dialog-kind == 5 : Btn {
-                        label: root.dialog-kind == 4 ? (root.en ? "Delete" : "确认删除") : (root.en ? "Confirm" : "确认");
+                    if root.dialog-kind == 1 || root.dialog-kind == 2 || root.dialog-kind == 3 || root.dialog-kind == 4 || root.dialog-kind == 5 || root.dialog-kind == 7 : Btn {
+                        label: root.dialog-kind == 4
+                            ? (root.en ? "Delete" : "确认删除")
+                            : (root.dialog-kind == 7 ? (root.en ? "Enable anyway" : "仍要开启") : (root.en ? "Confirm" : "确认"));
                         primary: root.dialog-kind != 2 && root.dialog-kind != 3;
-                        danger: root.dialog-kind == 4;
+                        danger: root.dialog-kind == 4 || root.dialog-kind == 7;
                         active: !root.dialog-busy;
                         clicked => { root.dialog-confirm(); }
                     }

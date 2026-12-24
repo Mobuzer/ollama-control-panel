@@ -364,6 +364,41 @@ pub fn local_ip() -> String {
     "127.0.0.1".to_string()
 }
 
+/// Best-effort IPv4 address and prefix length for the active LAN adapter.
+pub fn local_lan_info() -> (String, u8) {
+    #[cfg(target_os = "windows")]
+    {
+        let ps = "Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Sort-Object InterfaceMetric | Select-Object -First 1 IPAddress,PrefixLength | ConvertTo-Json -Compress";
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", ps]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(out) = cmd.output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let text = text.trim().trim_start_matches('\u{feff}');
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                if let Some(ip) = v.get("IPAddress").and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
+                    let prefix = v.get("PrefixLength").and_then(|x| x.as_u64()).unwrap_or(24).clamp(0, 32) as u8;
+                    return (ip.to_string(), prefix);
+                }
+            }
+        }
+    }
+    (local_ip(), 24)
+}
+
+pub fn ipv4_network(ip: &str, prefix: u8) -> String {
+    let parts: Vec<u8> = ip.split('.').filter_map(|p| p.parse::<u8>().ok()).collect();
+    if parts.len() != 4 {
+        return format!("{ip}/{prefix}");
+    }
+    let addr = u32::from_be_bytes([parts[0], parts[1], parts[2], parts[3]]);
+    let prefix = prefix.min(32);
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+    let net = addr & mask;
+    let b = net.to_be_bytes();
+    format!("{}.{}.{}.{}/{}", b[0], b[1], b[2], b[3], prefix)
+}
+
 fn startup_dir() -> Option<PathBuf> {
     std::env::var("APPDATA").ok().map(|a| {
         PathBuf::from(a)

@@ -2,7 +2,13 @@
 
 轻量、便携的 Windows **Ollama 图形化管理面板**，使用 **Rust + Slint** 原生界面编写，不依赖浏览器 / Edge 外壳、Node.js 或系统安装的 Ollama。程序、内置官方 Ollama 引擎、模型与设置都放在同一个文件夹里；默认模型目录为程序目录下的 `models\`，删除文件夹即清理干净。
 
-> 当前发布版本：**v1.0.0**（2026-12-24）· Windows 10 / 11 x64
+> 当前发布版本：**v1.1.0**（2026-12-24）· Windows 10 / 11 x64
+
+## 界面截图
+
+![Ollama 控制面板主界面](assets/screenshot-main.png)
+
+![参数推荐（内存硬钳制）](assets/screenshot-recommendation.png)
 
 ## 下载
 
@@ -10,9 +16,9 @@
 
 | 版本 | 适合的机器 | 安装程序（推荐） | 便携包（免安装） |
 | --- | --- | --- | --- |
-| **CPU 版** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [OllamaControlPanel-v1.0.0-CPU-installer.exe](../../releases/download/v1.0.0/OllamaControlPanel-v1.0.0-CPU-installer.exe) | [OllamaControlPanel-v1.0.0-CPU-portable.zip](../../releases/download/v1.0.0/OllamaControlPanel-v1.0.0-CPU-portable.zip) |
-| **NVIDIA 版** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [OllamaControlPanel-v1.0.0-NVIDIA-installer.exe](../../releases/download/v1.0.0/OllamaControlPanel-v1.0.0-NVIDIA-installer.exe) | [OllamaControlPanel-v1.0.0-NVIDIA-portable.zip](../../releases/download/v1.0.0/OllamaControlPanel-v1.0.0-NVIDIA-portable.zip) |
-| **AMD 版** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [OllamaControlPanel-v1.0.0-AMD-installer.exe](../../releases/download/v1.0.0/OllamaControlPanel-v1.0.0-AMD-installer.exe) | [OllamaControlPanel-v1.0.0-AMD-portable.zip](../../releases/download/v1.0.0/OllamaControlPanel-v1.0.0-AMD-portable.zip) |
+| **CPU 版** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [OllamaControlPanel-v1.1.0-CPU-installer.exe](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-CPU-installer.exe) | [OllamaControlPanel-v1.1.0-CPU-portable.zip](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-CPU-portable.zip) |
+| **NVIDIA 版** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [OllamaControlPanel-v1.1.0-NVIDIA-installer.exe](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-NVIDIA-installer.exe) | [OllamaControlPanel-v1.1.0-NVIDIA-portable.zip](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-NVIDIA-portable.zip) |
+| **AMD 版** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [OllamaControlPanel-v1.1.0-AMD-installer.exe](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-AMD-installer.exe) | [OllamaControlPanel-v1.1.0-AMD-portable.zip](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-AMD-portable.zip) |
 
 体积参考：CPU 版约 42 MB；AMD 版约 389 MB（解压后约 1.47 GB 引擎）；NVIDIA 版约 1.73 GB（解压后约 2.25 GB 引擎）。
 
@@ -30,11 +36,11 @@
 
 - **原生界面**：Rust + Slint 自绘无边框窗口，支持中 / EN 一键切换（模型名不翻译），无浏览器内核依赖。
 - **自带引擎，开箱可用**：内置官方 Ollama v0.40.24 引擎（CPU 版 CPU + Vulkan；NVIDIA 版加 CUDA 12 / 13；AMD 版加 ROCm 7.1），后台静默拉起 `ollama serve`，无控制台黑框；若本机同端口已有服务则直接复用。
-- **模型库**：列表与搜索、详情、载入 / 卸下、复制、改名、删除、Pull 下载（进度条与取消）、导入本地 GGUF、**扫描磁盘导入**（查找本机已有 Ollama 模型库和 GGUF 文件，复制到本程序 `models\`，源文件保持不变）。
-- **单模型参数**：每个模型独立保存参数；修改行标记原值并可单项还原、全部还原；参数推荐只针对当前模型（省显存 / 均衡·推荐 / 满血三档）；能力标记仅保留「开 / 关」两态。
+- **模型库**：列表与搜索、详情、载入 / 卸下、复制、改名、删除、Pull 下载（进度条与取消）、导入本地 GGUF、**扫描磁盘导入**（查找本机已有 Ollama 模型库和 GGUF 文件，复制到本程序 `models\`，源文件保持不变；导入前按目标盘 1.1 倍所需空间预检，空间不足会直接拦住并提示需释放多少）。
+- **单模型参数**：每个模型独立保存参数；修改行标记原值并可单项还原、全部还原；参数推荐只针对当前模型（省显存 / 均衡·推荐 / 满血三档），并按可用内存、提交额度、模型 KV 参数、KV 精度与并发数硬钳制，显示预计占用 / 可用内存，超限档位标红不可应用，手动填写超限也无法保存。
 - **本地对话**：直接与所选模型流式聊天、随时停止、保留已生成内容、清空会话、切换模型；请求使用该模型的参数。
 - **服务控制**：状态 / 版本 / 地址 / PID 展示，启动、重启、停止，开机自启，检查官方最新版。
-- **全局设置**：端口修改与失败回滚、Ollama 路径、模型目录统计 / 迁移 / 仅改路径、局域网访问、KV cache（f16 / q8_0 / q4_0）、Flash Attention、并发数、驻留模型数、环境变量、下载目录。
+- **全局设置**：端口修改与失败回滚、Ollama 路径、模型目录统计 / 迁移 / 仅改路径、局域网访问（默认关闭；开启前确认本机 IP 与网段；Windows 防火墙仅放行本机所在网段，需管理员批准，关闭或卸载时清理规则）、KV cache（f16 / q8_0 / q4_0）、Flash Attention、并发数、驻留模型数、环境变量、下载目录。
 - **日志**：查看 Ollama 日志、刷新、导出、打开日志目录。
 - **两条更新链路**：
   1. **面板自身更新渠道**：在「引擎 → 面板更新」中检查本仓库的 GitHub Releases；按当前运行版本（CPU / NVIDIA / AMD）匹配对应的安装程序资产，下载并校验 SHA-256 后启动安装向导完成更新。GitHub API 匿名额度受限时会自动回退读取公开发布页与 `SHA256SUMS.txt`。不会不提示就替换文件。
@@ -103,6 +109,7 @@ licenses\   Slint 许可文本
 
 ## 许可
 
-- 整体发行包按 **GPL-3.0-only** 分发；原创源码同时保留 **MIT** 许可（见 `LICENSE`、`LICENSE-MIT`）。
+- **原创源码**采用 **MIT** 许可，见 `LICENSE-MIT`。
+- **二进制发行包**（安装程序与便携包）按 **GPL-3.0-only** 分发，见 `LICENSE`；本仓库公开的源码即对应源码获取来源。
 - 内置 Ollama 引擎归 Ollama 项目所有，遵循其 MIT 许可；CUDA / Vulkan / ROCm 运行时组件遵循各自许可，详见各发行包 `engine\lib\ollama\` 内的许可文件与 `THIRD-PARTY-NOTICES.txt`。
-- 界面使用 Slint 框架，许可文本见 `licenses\Slint\`。
+- 界面使用 Slint 框架（GPL / 免版税 / 商业多许可），当前发行包按 GPL 兼容方式使用，许可文本见 `licenses\Slint\`。如将来改为闭源分发或上架应用商店，需要切换到 Slint 相应的免版税或商业许可。
