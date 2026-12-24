@@ -110,20 +110,8 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
-pub fn check_latest(repo: &str, en: bool) -> Result<LatestInfo, String> {
-    let repo = normalize_slug(repo);
-    if repo.is_empty() {
-        return Err(if en {
-            "Update channel is not configured".to_string()
-        } else {
-            "尚未配置面板更新渠道".to_string()
-        });
-    }
+fn check_latest_api(agent: &ureq::Agent, repo: &str, suffix: &str, en: bool) -> Result<LatestInfo, String> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(20))
-        .build();
     let resp = agent
         .get(&url)
         .set("User-Agent", &format!("OllamaControlPanel/{PANEL_VERSION}"))
@@ -161,12 +149,11 @@ pub fn check_latest(repo: &str, en: bool) -> Result<LatestInfo, String> {
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .to_string();
-    let suffix = format!("-{}-installer.exe", edition()).to_ascii_lowercase();
     let mut asset = None;
     if let Some(arr) = v.get("assets").and_then(|x| x.as_array()) {
         for a in arr {
             let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
-            if name.to_ascii_lowercase().ends_with(&suffix) {
+            if name.to_ascii_lowercase().ends_with(suffix) {
                 let url = a
                     .get("browser_download_url")
                     .and_then(|x| x.as_str())
@@ -188,6 +175,129 @@ pub fn check_latest(repo: &str, en: bool) -> Result<LatestInfo, String> {
         }
     }
     Ok(LatestInfo { tag, html_url, asset })
+}
+
+/// Find matching installer link in GitHub's expanded-assets HTML fragment.
+fn find_release_asset(html: &str, tag: &str, suffix: &str) -> Option<(String, String)> {
+    let needle = format!("/releases/download/{tag}/");
+    let mut rest = html;
+    while let Some(pos) = rest.find(&needle) {
+        let tail = &rest[pos..];
+        let end = tail
+            .find(|c: char| c == '"' || c == '\'' || c == '<' || c == '>' || c == ' ' || c == '?' || c == '&')
+            .unwrap_or(tail.len());
+        let path = &tail[..end];
+        if let Some(name) = path.rsplit('/').next() {
+            if name.to_ascii_lowercase().ends_with(suffix) {
+                return Some((name.to_string(), format!("https://github.com{path}")));
+            }
+        }
+        rest = &tail[needle.len()..];
+    }
+    None
+}
+
+fn fetch_checksum(agent: &ureq::Agent, repo: &str, tag: &str, asset_name: &str) -> String {
+    let url = format!("https://github.com/{repo}/releases/download/{tag}/SHA256SUMS.txt");
+    let Ok(resp) = agent
+        .get(&url)
+        .set("User-Agent", &format!("OllamaControlPanel/{PANEL_VERSION}"))
+        .call()
+    else {
+        return String::new();
+    };
+    let Ok(text) = resp.into_string() else {
+        return String::new();
+    };
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        if let (Some(hash), Some(name)) = (parts.next(), parts.next()) {
+            if name == asset_name
+                && hash.len() == 64
+                && hash.chars().all(|c| c.is_ascii_hexdigit())
+            {
+                return format!("sha256:{}", hash.to_ascii_lowercase());
+            }
+        }
+    }
+    String::new()
+}
+
+/// Fallback for environments where GitHub's anonymous API is rate-limited.
+/// The public release page and its expanded assets fragment are not subject to
+/// the API's 60 requests/hour limit; checksums come from SHA256SUMS.txt.
+fn check_latest_html(agent: &ureq::Agent, repo: &str, suffix: &str, en: bool) -> Result<LatestInfo, String> {
+    let latest_url = format!("https://github.com/{repo}/releases/latest");
+    let resp = agent
+        .get(&latest_url)
+        .set("User-Agent", &format!("OllamaControlPanel/{PANEL_VERSION}"))
+        .set("Accept", "text/html")
+        .call()
+        .map_err(|e| {
+            if en {
+                format!("Release page check failed: {e}")
+            } else {
+                format!("检查发布页失败：{e}")
+            }
+        })?;
+    let final_url = resp.get_url().to_string();
+    let tag = final_url
+        .split("/releases/tag/")
+        .nth(1)
+        .unwrap_or("")
+        .split(['?', '#', '/'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if tag.is_empty() {
+        return Err(if en {
+            "Latest release tag not found".to_string()
+        } else {
+            "未找到最新版本号".to_string()
+        });
+    }
+    let expanded_url = format!("https://github.com/{repo}/releases/expanded_assets/{tag}");
+    let html = agent
+        .get(&expanded_url)
+        .set("User-Agent", &format!("OllamaControlPanel/{PANEL_VERSION}"))
+        .set("Accept", "text/html")
+        .call()
+        .map_err(|e| {
+            if en {
+                format!("Release assets page failed: {e}")
+            } else {
+                format!("获取发布资产列表失败：{e}")
+            }
+        })?
+        .into_string()
+        .map_err(|e| e.to_string())?;
+    let html_url = format!("https://github.com/{repo}/releases/tag/{tag}");
+    let asset = find_release_asset(&html, &tag, suffix).map(|(name, url)| {
+        let digest = fetch_checksum(agent, repo, &tag, &name);
+        Asset { name, url, size: 0, digest }
+    });
+    Ok(LatestInfo { tag, html_url, asset })
+}
+
+pub fn check_latest(repo: &str, en: bool) -> Result<LatestInfo, String> {
+    let repo = normalize_slug(repo);
+    if repo.is_empty() {
+        return Err(if en {
+            "Update channel is not configured".to_string()
+        } else {
+            "尚未配置面板更新渠道".to_string()
+        });
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(20))
+        .build();
+    let suffix = format!("-{}-installer.exe", edition()).to_ascii_lowercase();
+    match check_latest_api(&agent, &repo, &suffix, en) {
+        Ok(info) => Ok(info),
+        Err(api_err) => check_latest_html(&agent, &repo, &suffix, en).map_err(|_| api_err),
+    }
 }
 
 fn sha256_verify(path: &Path, digest: &str, en: bool) -> Result<(), String> {
@@ -239,10 +349,16 @@ where
     let _ = fs::remove_file(&part_path);
 
     progress(
-        if en {
-            format!("Downloading panel installer ({})…", ollama::fmt_bytes(asset.size))
+        if asset.size > 0 {
+            if en {
+                format!("Downloading panel installer ({})…", ollama::fmt_bytes(asset.size))
+            } else {
+                format!("正在下载面板安装程序（{}）…", ollama::fmt_bytes(asset.size))
+            }
+        } else if en {
+            "Downloading panel installer…".to_string()
         } else {
-            format!("正在下载面板安装程序（{}）…", ollama::fmt_bytes(asset.size))
+            "正在下载面板安装程序…".to_string()
         },
         0.0,
     );

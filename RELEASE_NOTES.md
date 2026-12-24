@@ -17,7 +17,7 @@
 ## 本次内容
 
 - **首次发布 v1.0.0**：CPU / NVIDIA / AMD 三版；每版都有安装程序 exe 与免安装便携 zip。
-- **面板自身更新渠道**：在「引擎 → 面板更新」中检查本仓库的 GitHub Releases；按当前版本（CPU / NVIDIA / AMD）匹配安装程序，下载并校验 SHA-256 后启动安装向导。与 Ollama 官方引擎更新互相独立。
+- **面板自身更新渠道**：在「引擎 → 面板更新」中检查本仓库的 GitHub Releases；按当前版本（CPU / NVIDIA / AMD）匹配安装程序，下载并校验 SHA-256 后启动安装向导。GitHub API 匿名限流时自动回退读取公开发布页与 `SHA256SUMS.txt`。与 Ollama 官方引擎更新互相独立。
 - **内置官方 Ollama 引擎 v0.40.24**：
   - CPU 版：CPU + Vulkan 精简引擎（约 97 MB）；
   - NVIDIA 版：CPU + Vulkan + CUDA 12 + CUDA 13（约 2.25 GB）；
