@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 
-// 调色板：浅色 / 深色两套，界面颜色都从这里取；dark 由主程序的「深色主题」开关设置。
+// 调色板：浅色 / 深色两套，界面颜色都从这里取；dark 由标题栏的深/浅色按钮或主程序设置。
 export global Palette {
     in-out property <bool> dark: false;
     out property <color> bg: dark ? #10141B : #F4F6F9;
@@ -720,6 +720,24 @@ export component AppWindow inherits Window {
 
         Rectangle { horizontal-stretch: 1; background: transparent; }
 
+        Rectangle {
+            width: 30px;
+            height: 26px;
+            border-radius: 8px;
+            background: theme-ta.has-hover ? Palette.surfaceAlt : transparent;
+            Text {
+                text: root.dark ? "☀" : "☽";
+                font-size: 14px;
+                font-family: "Segoe UI Symbol";
+                color: Palette.textSub;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            theme-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.settings-dark-toggle(!root.dark); }
+            }
+        }
         Rectangle {
             width: 64px;
             height: 26px;
@@ -1971,16 +1989,6 @@ export component AppWindow inherits Window {
                                             Chip { label: "4"; selected: root.set-maxloaded == "4"; clicked => { root.settings-maxloaded-select("4"); } }
                                         }
                                         HorizontalLayout {
-                                            spacing: 10px;
-                                            cross-axis-alignment: center;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 2px;
-                                                Text { text: root.en ? "Dark theme" : "深色主题"; font-size: 12px; color: Palette.text; }
-                                                Text { text: root.en ? "Use the dark color scheme for the whole panel; takes effect immediately." : "整个面板换成深色配色，切换后立即生效。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
-                                            }
-                                            PillSwitch { checked <=> root.dark; toggled(v) => { root.settings-dark-toggle(v); } }
-                                        }                                        HorizontalLayout {
                                             spacing: 10px;
                                             cross-axis-alignment: center;
                                             VerticalLayout {
