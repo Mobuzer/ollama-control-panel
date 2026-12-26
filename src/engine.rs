@@ -184,7 +184,61 @@ fn sha256_verify(path: &Path, digest: &str, en: bool) -> Result<(), String> {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// 下载引擎 zip：连接/TLS 被中断（GitHub 直连常见）时自动重试，最多 3 次。
+#[allow(clippy::too_many_arguments)]
 fn download_engine_zip<F>(
+    agent: &ureq::Agent,
+    en: bool,
+    cancel: &AtomicBool,
+    url: &str,
+    size: u64,
+    digest: &str,
+    zip_path: &Path,
+    tag: &str,
+    overlay: bool,
+    p_lo: f32,
+    p_hi: f32,
+    progress: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(String, f32),
+{
+    let mut last_err = String::new();
+    for attempt in 1..=3u32 {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(if en { "Cancelled".to_string() } else { "已取消".to_string() });
+        }
+        if attempt > 1 {
+            progress(
+                if en {
+                    format!("Download interrupted, retrying ({attempt}/3)…")
+                } else {
+                    format!("下载被中断，正在重试（{attempt}/3）…")
+                },
+                p_lo,
+            );
+            std::thread::sleep(Duration::from_millis(1200));
+        }
+        match download_engine_zip_once(agent, en, cancel, url, size, digest, zip_path, tag, overlay, p_lo, p_hi, progress) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let _ = fs::remove_file(zip_path);
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(e);
+                }
+                last_err = e;
+            }
+        }
+    }
+    Err(if en {
+        format!("Download failed after 3 attempts: {last_err}")
+    } else {
+        format!("下载失败（重试 3 次仍未成功，请检查网络或代理后重试）: {last_err}")
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn download_engine_zip_once<F>(
     agent: &ureq::Agent,
     en: bool,
     cancel: &AtomicBool,
