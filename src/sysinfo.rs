@@ -195,52 +195,111 @@ pub fn read_tail(path: &std::path::Path, max_bytes: u64) -> Option<String> {
     Some(s)
 }
 
-pub fn read_logs() -> (String, String) {
-    let dir = ollama_log_dir();
-    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+/// 去掉 Ollama 每次 API 轮询产生的 `[GIN] ... GET "/api/ps"` 访问日志行，返回 (过滤后文本, 隐藏行数)。
+pub fn strip_access_log(txt: &str) -> (String, usize) {
+    let mut out = String::with_capacity(txt.len());
+    let mut hidden = 0usize;
+    for line in txt.lines() {
+        if line.trim_start().starts_with("[GIN]") {
+            hidden += 1;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    (out, hidden)
+}
+
+/// `verbose = true`（打开了「引擎详细日志」）时保留全部引擎输出，否则隐藏 [GIN] 请求行。
+pub fn read_logs(en: bool, verbose: bool) -> (String, String) {
+    let dir = crate::logging::log_dir();
+    let mut entries: Vec<(String, std::path::PathBuf, u8)> = Vec::new();
+
+    // 1) 本面板写下的日志：引擎输出（engine*.log）优先，其次面板动作（panel.log），再是崩溃记录
+    for (name, rank) in [
+        ("engine.log", 0u8),
+        ("engine.prev.log", 1),
+        ("panel.log", 2),
+        ("panel.prev.log", 3),
+    ] {
+        let p = dir.join(name);
+        if p.is_file() {
+            entries.push((name.to_string(), p, rank));
+        }
+    }
     if let Ok(rd) = fs::read_dir(&dir) {
+        let mut crashes: Vec<(String, std::path::PathBuf)> = Vec::new();
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with("crash-") && name.ends_with(".log") {
+                crashes.push((name, e.path()));
+            }
+        }
+        crashes.sort_by(|a, b| b.0.cmp(&a.0));
+        for (name, p) in crashes.into_iter().take(3) {
+            entries.push((name, p, 4));
+        }
+    }
+
+    // 2) 旧版 Ollama 自己的日志目录（%LOCALAPPDATA%\Ollama\server.log / app.log），如果存在也带上
+    let legacy = ollama_log_dir();
+    if let Ok(rd) = fs::read_dir(&legacy) {
         for e in rd.flatten() {
             let p = e.path();
             if p.is_file() {
                 let name = e.file_name().to_string_lossy().to_string();
                 if name.ends_with(".log") {
-                    let modified = e
-                        .metadata()
-                        .and_then(|m| m.modified())
-                        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                    files.push((name, p));
-                    let _ = modified;
+                    entries.push((format!("ollama\\{name}"), p, 5));
                 }
             }
         }
     }
-    files.sort_by_key(|(name, _)| {
-        if name == "server.log" {
-            0
-        } else if name == "app.log" {
-            1
+
+    let meta = format!("{}  ({} file(s))", dir.display(), entries.len());
+    if entries.is_empty() {
+        let msg = if en {
+            "No log entries yet.\nEngine output is written to data\\logs\\engine.log, panel actions to data\\logs\\panel.log."
         } else {
-            2
-        }
-    });
-    if files.is_empty() {
-        return (dir.to_string_lossy().to_string(), "未找到 Ollama 日志文件（server.log / app.log）。".into());
+            "还没有日志。\n引擎输出会写到 data\\logs\\engine.log，面板动作写到 data\\logs\\panel.log。"
+        };
+        return (meta, msg.into());
     }
+    entries.sort_by_key(|(_, _, rank)| *rank);
+
     let mut out = String::new();
-    for (name, p) in files.iter().take(4) {
+    let mut hidden_gin = 0usize;
+    for (name, p, _) in entries.iter().take(6) {
         if let Some(txt) = read_tail(p, 48 * 1024) {
+            let txt = txt.trim_end_matches(['\r', '\n']);
             out.push_str(&format!("===== {} =====\n", name));
-            out.push_str(&txt);
-            if !out.ends_with('\n') {
-                out.push('\n');
+            // 引擎日志里大量 [GIN] 请求行只在“详细日志”模式显示，平时折叠掉，免得把真正的错误淹了
+            if !verbose && name.starts_with("engine") {
+                let (filtered, n) = strip_access_log(txt);
+                hidden_gin += n;
+                out.push_str(filtered.trim_end_matches('\n'));
+            } else {
+                out.push_str(txt);
             }
-            out.push('\n');
+            out.push_str("\n\n");
+        }
+    }
+    if hidden_gin > 0 {
+        if en {
+            out.push_str(&format!(
+                "… {} Ollama request access-log lines ([GIN]) hidden; enable \"Detailed engine log\" in Settings to show them.\n",
+                hidden_gin
+            ));
+        } else {
+            out.push_str(&format!(
+                "… 已折叠 {} 行 Ollama 请求访问日志（[GIN]）；在「全局设置 → 缓存与加速」打开「引擎详细日志」后显示。\n",
+                hidden_gin
+            ));
         }
     }
     if out.trim().is_empty() {
-        out = "日志文件为空。".into();
+        out = if en { "Log files are empty." } else { "日志文件为空。" }.into();
     }
-    (dir.to_string_lossy().to_string(), out)
+    (meta, out)
 }
 
 pub fn open_folder(path: &str) {
@@ -255,4 +314,25 @@ pub fn open_url(url: &str) {
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
     let _ = cmd.spawn();
+}
+#[cfg(test)]
+mod log_filter_tests {
+    use super::strip_access_log;
+
+    #[test]
+    fn strips_gin_request_lines() {
+        let raw = "[GIN] 2026/12/26 - 10:00:00 | 200 | 1.2ms | 127.0.0.1 | GET \"/api/ps\"\ntime=2026-12-26T10:00:01 level=INFO msg=\"Listening on 127.0.0.1:11434\"\n[GIN] 2026/12/26 - 10:00:05 | 200 | 1.0ms | 127.0.0.1 | GET \"/api/ps\"\n[GIN] 2026/12/26 - 10:00:06 | 404 | 0.2ms | 127.0.0.1 | POST \"/api/show\"\n";
+        let (out, hidden) = strip_access_log(raw);
+        assert_eq!(hidden, 3);
+        assert!(out.contains("Listening on 127.0.0.1:11434"));
+        assert!(!out.contains("[GIN]"));
+    }
+
+    #[test]
+    fn keeps_plain_log_untouched() {
+        let raw = "level=WARN msg=slow\npanic: boom\n";
+        let (out, hidden) = strip_access_log(raw);
+        assert_eq!(hidden, 0);
+        assert_eq!(out, raw);
+    }
 }
