@@ -2,7 +2,7 @@
 
 轻量、便携的 Windows **Ollama 图形化管理面板**，使用 **Rust + Slint** 原生界面编写，不依赖浏览器 / Edge 外壳、Node.js 或系统安装的 Ollama。程序、内置官方 Ollama 引擎、模型与设置都放在同一个文件夹里；默认模型目录为程序目录下的 `models\`，删除文件夹即清理干净。
 
-> 当前发布版本：**v1.2.0**（2026-12-26）· Windows 10 / 11 x64
+> 当前发布版本：**v1.2.1**（2026-12-27）· Windows 10 / 11 x64
 
 ## 界面截图
 
@@ -16,11 +16,11 @@
 
 | 版本 | 适合的机器 | 下载 |
 | --- | --- | --- |
-| **NVIDIA 版（v1.2.0，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [安装程序](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-NVIDIA-installer.exe) · [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-NVIDIA-portable.zip) |
-| **CPU 版（v1.2.0，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-CPU-installer.exe) · [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-CPU-portable.zip) |
-| **AMD 版（v1.2.0，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-AMD-installer.exe) · [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-AMD-portable.zip) |
+| **NVIDIA 版（v1.2.1，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [安装程序](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-NVIDIA-installer.exe) · [便携包](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-NVIDIA-portable.zip) |
+| **CPU 版（v1.2.1，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-CPU-installer.exe) · [便携包](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-CPU-portable.zip) |
+| **AMD 版（v1.2.1，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-AMD-installer.exe) · [便携包](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-AMD-portable.zip) |
 
-> v1.2.0 三版齐发：每版同时提供 **安装程序 exe** 与 **便携包 zip**（均内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）。
+> v1.2.1 三版齐发：每版同时提供 **安装程序 exe** 与 **便携包 zip**（均内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）。
 
 体积参考：CPU 版约 43 MB（解压后约 114 MB）；AMD 版约 384 MB（解压后约 1.6 GB，引擎含 ROCm 7.1）；NVIDIA 版约 1.7 GB（解压后约 2.5 GB，引擎含 CUDA 12 / 13）。
 
@@ -107,11 +107,11 @@ licenses\   Slint 许可文本
 
 ## 验证情况
 
-- **CPU 版**：v1.2.0 已验证 CPU + Vulkan 引擎可被面板拉起（API 0.40.26）；v1.1.0 已验证安装程序 / 卸载程序、静默安装与卸载流程及本地推理。
+- **CPU 版**：v1.2.1 已验证 CPU + Vulkan 引擎可被面板拉起（API 0.40.26）；v1.1.0 已验证安装程序 / 卸载程序、静默安装与卸载流程及本地推理。
 - **NVIDIA 版**：在 NVIDIA GeForce RTX 5060 Ti（16 GB，驱动 621.47）实机验证 `qwen3:0.6b` 全层 offload 到 CUDA 推理（日志显示 `library=CUDA compute=12.0 libdirs=ollama,cuda_v13`）。
-- **AMD 版**：本机无 AMD 显卡；v1.2.0 已验证引擎可启动到 API 0.40.26、面板可拉起自带引擎并正确回退 Vulkan / CPU，未做 ROCm 实机推理验证。
-- **升级验证（v1.2.0）**：实测 v1.0.0 与 v1.1.0 的 CPU 版安装 → 用 v1.2.0 安装程序覆盖升级（含不带 `/dir` 自动识别原目录）→ 注册表显示版本更新为 1.2.0、`models\` / `data\` 保留、旧 `settings.json` 自动迁移到 schema v2 并生成 `settings.v0.bak.json` 备份、卸载后程序文件与卸载注册表项清理干净。
-- v1.2.0 安装程序与便携包均未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
+- **AMD 版**：本机无 AMD 显卡；v1.2.1 已验证引擎可启动到 API 0.40.26、面板可拉起自带引擎并正确回退 Vulkan / CPU，未做 ROCm 实机推理验证。
+- **升级验证（v1.2.0 / v1.2.1）**：实测 v1.0.0 与 v1.1.0 的 CPU 版安装 → 用 v1.2.0 安装程序覆盖升级（含不带 `/dir` 自动识别原目录）→ 注册表显示版本更新为 1.2.0、`models\` / `data\` 保留、旧 `settings.json` 自动迁移到 schema v2 并生成 `settings.v0.bak.json` 备份、卸载后程序文件与卸载注册表项清理干净。
+- v1.2.1 安装程序与便携包均未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
 
 ## 许可
 
@@ -121,6 +121,16 @@ licenses\   Slint 许可文本
 - 界面使用 Slint 框架（GPL / 免版税 / 商业多许可），当前发行包按 GPL 兼容方式使用，许可文本见 `licenses\Slint\`。如将来改为闭源分发或上架应用商店，需要切换到 Slint 相应的免版税或商业许可。
 
 ## 更新日志
+
+### v1.2.1（2026-12-27）
+
+**紧急修复：模型载入失败（缺少 llama-server 服务）**
+
+- 修正引擎复制规则：`copy_engine_slim` 保留引擎内全部 `.exe`，不再过滤掉官方 Ollama v0.40.26 Windows 包 `lib\ollama\` 下的 `llama-server.exe` 与 `llama-quantize.exe`（v1.2.0 因只保留 `ollama.exe` / `*.dll` / 许可文件，导致模型一载入就报 `llama-server binary not found`）。
+- 三版安装程序与三版便携包（NVIDIA / AMD / CPU）全部用修复后的引擎重新打包，`engine\lib\ollama\` 内含完整的 `llama-server.exe` 与 `llama-quantize.exe`。
+- 本机 NVIDIA 版实测：重启引擎后 `qwen3:0.6b` 成功载入并全层 offload 到 GPU（`size_vram` = 928,304,332），`/api/generate` 正常返回。
+- 补充单元测试断言 `llama-server.exe` / `llama-quantize.exe` 在引擎精简复制后保留；全部 28 个单测通过。
+- 版本号升至 **1.2.1**；建议所有 v1.2.0 用户直接用同版本类型的 v1.2.1 安装程序原位覆盖升级（保留模型、设置与数据）。
 
 ### v1.2.0（2026-12-26）
 

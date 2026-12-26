@@ -216,9 +216,10 @@ mod tests {
         let text = fs::read_to_string(path.trim()).unwrap();
         assert!(text.contains("v12-test-boom"), "report should contain the panic message: {text}");
         assert!(text.contains("Location:"), "report should contain the panic location");
-        assert!(text.contains("Version: 1.2.0"));
+        assert!(text.contains("Version: 1.2.1"));
         // 清理：不要让下一次真正的启动提示测试留下的崩溃
         let _ = fs::remove_file(path.trim());
         let _ = fs::remove_file(&marker);
     }
 }
+

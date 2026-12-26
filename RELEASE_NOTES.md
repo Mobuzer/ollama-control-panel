@@ -1,4 +1,43 @@
-# Ollama 控制面板 v1.2.0（NVIDIA 版）— 更新说明
+# Ollama 控制面板 v1.2.1（NVIDIA 版）— 更新说明
+
+发布时间：2026-12-27 · 适用：Windows 10 / 11 x64
+
+本版是 **v1.2.0 的紧急修复版本**：修复 v1.2.0 中**所有模型载入失败**的问题（日志报 `llama-server binary not found`，即“缺少 LLAMA 服务”）。
+
+## 问题原因
+
+- 官方 Ollama v0.40.26 的 Windows 包在 `engine\lib\ollama\` 下新增了两个独立可执行文件：`llama-server.exe`（模型推理服务）与 `llama-quantize.exe`。
+- v1.2.0 的「引擎更新 / 精简复制」逻辑只保留 `ollama.exe`、`*.dll`、许可文件，把这两个 `.exe` 过滤掉了；结果 `ollama.exe serve` 能启动，但任何模型一载入就报 `error starting llama-server: llama-server binary not found`。
+- v1.2.0 的三版安装程序与三版便携包使用的是同一份精简后引擎，因此都受影响。
+
+## 本版修复
+
+- **引擎复制规则修正**：`copy_engine_slim` 现在保留引擎目录里的全部 `.exe`（`ollama.exe`、`lib\ollama\llama-server.exe`、`lib\ollama\llama-quantize.exe`）；补充单元测试断言 `llama-server.exe` / `llama-quantize.exe` 不会被丢弃。
+- **引擎包补全**：v1.2.1 的三版安装程序与便携包（NVIDIA / AMD / CPU）均已重新打包，`engine\lib\ollama\` 内含完整的 `llama-server.exe` 与 `llama-quantize.exe`（文件数 75，2,451,386,241 字节）。
+- **修复验证**：本机 NVIDIA 版补回两个文件并重启引擎后，`qwen3:0.6b` 成功载入并全层 offload 到 GPU（`/api/ps` 显示 `size_vram` = 928,304,332，`runner` = `llamacpp`），`/api/generate` 正常返回。
+- **版本号** 升至 **1.2.1**（Cargo.toml / exe 资源版本 / 面板版本展示）。
+
+## 升级方式（已安装 v1.2.0 的用户）
+
+1. 关闭正在运行的面板（托盘右键「退出」或任务管理器结束 `Ollama控制面板.exe`）。
+2. 运行同版本的 v1.2.1 安装程序，直接原位覆盖安装即可（会保留 `models\`、`data\`、设置和已下载模型，不需要重新下载模型）。
+3. 便携包用户：用 v1.2.1 包覆盖旧目录（保留自己的 `models\` 与 `data\`），或在新目录解压后把旧 `models\`、`data\` 移过去。
+4. 启动后载入任意模型，不再出现 `llama-server binary not found` 即可。
+
+## 发布包说明
+
+- 三版齐发，每版均含 **安装程序 exe** 与 **便携包 zip**：
+  - `OllamaControlPanel-v1.2.1-NVIDIA-installer.exe` / `OllamaControlPanel-v1.2.1-NVIDIA-portable.zip`（CPU + Vulkan + CUDA 12 / 13）
+  - `OllamaControlPanel-v1.2.1-AMD-installer.exe` / `OllamaControlPanel-v1.2.1-AMD-portable.zip`（CPU + Vulkan + ROCm v7_1）
+  - `OllamaControlPanel-v1.2.1-CPU-installer.exe` / `OllamaControlPanel-v1.2.1-CPU-portable.zip`（CPU + Vulkan）
+- 校验：`SHA256SUMS.txt`（六个发布包 + 面板 exe 的 SHA-256）。
+- 安装程序路径与升级策略与 v1.2.0 相同：同类型安装自动识别旧目录并原位升级，v1.0 / v1.1 / v1.2.0 均可直接升到 v1.2.1。
+
+---
+
+# 以下为 v1.2.0 更新内容存档（v1.2.1 已包含全部功能）
+
+## v1.2.0（2026-12-26）
 
 发布时间：2026-12-26 · 适用：Windows 10 / 11 x64
 

@@ -128,8 +128,10 @@ fn copy_engine_slim(src: &Path, dst: &Path, include_cuda: bool, include_rocm: bo
             }
             continue;
         }
-        let keep = lower == "ollama.exe"
-            || lower == "ollama app.exe"
+        // Keep every executable in the engine tree: since Ollama 0.40 the Windows
+        // package ships extra runner tools under lib\ollama (llama-server.exe,
+        // llama-quantize.exe) and ollama.exe fails to load any model without them.
+        let keep = lower.ends_with(".exe")
             || lower.ends_with(".dll")
             || lower.contains("license")
             || lower == "engine.json";
@@ -584,6 +586,8 @@ mod engine_tests {
         fs::create_dir_all(lib.join("rocm_v7_1")).unwrap();
         fs::create_dir_all(lib.join("rocm_empty")).unwrap();
         fs::write(root.join("ollama.exe"), b"exe").unwrap();
+        fs::write(lib.join("llama-server.exe"), b"runner").unwrap();
+        fs::write(lib.join("llama-quantize.exe"), b"quantize").unwrap();
         fs::write(lib.join("ggml-base.dll"), b"cpu").unwrap();
         fs::write(lib.join("vulkan").join("ggml-vulkan.dll"), b"vk").unwrap();
         fs::write(lib.join("cuda_v12").join("ggml-cuda.dll"), b"cuda12").unwrap();
@@ -601,6 +605,8 @@ mod engine_tests {
         let slim = base.join("slim");
         copy_engine_slim(&src, &slim, false, false).unwrap();
         assert!(slim.join("ollama.exe").is_file());
+        assert!(slim.join("lib").join("ollama").join("llama-server.exe").is_file(), "llama-server.exe runner must be kept");
+        assert!(slim.join("lib").join("ollama").join("llama-quantize.exe").is_file());
         assert!(slim.join("lib").join("ollama").join("vulkan").join("ggml-vulkan.dll").is_file());
         assert!(!slim.join("lib").join("ollama").join("cuda_v12").exists());
         assert!(!slim.join("lib").join("ollama").join("cuda_v13").exists());
