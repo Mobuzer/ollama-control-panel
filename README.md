@@ -2,7 +2,7 @@
 
 轻量、便携的 Windows **Ollama 图形化管理面板**，使用 **Rust + Slint** 原生界面编写，不依赖浏览器 / Edge 外壳、Node.js 或系统安装的 Ollama。程序、内置官方 Ollama 引擎、模型与设置都放在同一个文件夹里；默认模型目录为程序目录下的 `models\`，删除文件夹即清理干净。
 
-> 当前发布版本：**v1.1.0**（2026-12-24）· Windows 10 / 11 x64
+> 当前发布版本：**v1.2.0**（2026-12-26）· Windows 10 / 11 x64
 
 ## 界面截图
 
@@ -14,11 +14,13 @@
 
 每个版本都同时提供 **安装程序（推荐普通用户）** 与 **便携包（解压即用）**。两者内容一致；安装程序仅多出安装向导、快捷方式和系统卸载项。
 
-| 版本 | 适合的机器 | 安装程序（推荐） | 便携包（免安装） |
-| --- | --- | --- | --- |
-| **CPU 版** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [OllamaControlPanel-v1.1.0-CPU-installer.exe](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-CPU-installer.exe) | [OllamaControlPanel-v1.1.0-CPU-portable.zip](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-CPU-portable.zip) |
-| **NVIDIA 版** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [OllamaControlPanel-v1.1.0-NVIDIA-installer.exe](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-NVIDIA-installer.exe) | [OllamaControlPanel-v1.1.0-NVIDIA-portable.zip](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-NVIDIA-portable.zip) |
-| **AMD 版** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [OllamaControlPanel-v1.1.0-AMD-installer.exe](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-AMD-installer.exe) | [OllamaControlPanel-v1.1.0-AMD-portable.zip](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-AMD-portable.zip) |
+| 版本 | 适合的机器 | 下载 |
+| --- | --- | --- |
+| **NVIDIA 版（v1.2.0，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [OllamaControlPanel-v1.2.0-NVIDIA-portable.zip](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-NVIDIA-portable.zip) |
+| **CPU 版（v1.1.0）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-CPU-installer.exe) · [便携包](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-CPU-portable.zip) |
+| **AMD 版（v1.1.0）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-AMD-installer.exe) · [便携包](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-AMD-portable.zip) |
+
+> v1.2.0 目前只发布了 **NVIDIA 版便携包**（解压即用，含 NVIDIA 版引擎）；CPU / AMD 版先沿用 v1.1.0 发布包，其源码已同步到 v1.2.0，可自行构建。
 
 体积参考：CPU 版约 42 MB；AMD 版约 389 MB（解压后约 1.47 GB 引擎）；NVIDIA 版约 1.73 GB（解压后约 2.25 GB 引擎）。
 
@@ -39,9 +41,9 @@
 - **模型库**：列表与搜索、详情、载入 / 卸下、复制、改名、删除、Pull 下载（进度条与取消）、导入本地 GGUF、**扫描磁盘导入**（查找本机已有 Ollama 模型库和 GGUF 文件，复制到本程序 `models\`，源文件保持不变；导入前按目标盘 1.1 倍所需空间预检，空间不足会直接拦住并提示需释放多少）。
 - **单模型参数**：每个模型独立保存参数；修改行标记原值并可单项还原、全部还原；参数推荐只针对当前模型（省显存 / 均衡·推荐 / 满血三档），并按可用内存、提交额度、模型 KV 参数、KV 精度与并发数硬钳制，显示预计占用 / 可用内存，超限档位标红不可应用，手动填写超限也无法保存。
 - **本地对话**：直接与所选模型流式聊天、随时停止、保留已生成内容、清空会话、切换模型；请求使用该模型的参数。
-- **服务控制**：状态 / 版本 / 地址 / PID 展示，启动、重启、停止，开机自启，检查官方最新版。
-- **全局设置**：端口修改与失败回滚、Ollama 路径、模型目录统计 / 迁移 / 仅改路径、局域网访问（默认关闭；开启前确认本机 IP 与网段；Windows 防火墙仅放行本机所在网段，需管理员批准，关闭或卸载时清理规则）、KV cache（f16 / q8_0 / q4_0）、Flash Attention、并发数、驻留模型数、环境变量、下载目录。
-- **日志**：查看 Ollama 日志、刷新、导出、打开日志目录。
+- **服务控制**：状态 / 版本 / 地址 / PID 展示，启动、重启、停止，开机自启，检查官方最新版；「打开面板时自动启动 Ollama」「关闭面板时关闭 Ollama 服务」「引擎详细日志（OLLAMA_DEBUG=1）」三个开关（会持久化到 `settings.json`）。
+- **全局设置**：配置导出 / 导入（JSON，导入后自动重启引擎，失败回滚）、端口修改与失败回滚、Ollama 路径、模型目录统计 / 迁移 / 仅改路径、局域网访问（默认关闭；开启前确认本机 IP 与网段；Windows 防火墙仅放行本机所在网段，需管理员批准，关闭或卸载时清理规则）、KV cache（f16 / q8_0 / q4_0）、Flash Attention、并发数、驻留模型数、环境变量、下载目录。
+- **日志与排错**：引擎 stdout/stderr 实时落盘到 `data\logs\engine.log`（超过 10 MB 自动滚到 `engine.prev.log`），面板自身动作写到 `panel.log`；日志页分文件展示、可刷新/导出/打开目录。全局崩溃兜底：任何 panic 都会写 `data\logs\crash-*.log`，下次启动时提示。端口被其它程序占用时直接提示占用进程名与 PID，并引导到「全局设置」换端口。
 - **两条更新链路**：
   1. **面板自身更新渠道**：在「引擎 → 面板更新」中检查本仓库的 GitHub Releases；按当前运行版本（CPU / NVIDIA / AMD）匹配对应的安装程序资产，下载并校验 SHA-256 后启动安装向导完成更新。GitHub API 匿名额度受限时会自动回退读取公开发布页与 `SHA256SUMS.txt`。不会不提示就替换文件。
   2. **内置 Ollama 引擎更新**：在「引擎」中跟随官方 `ollama/ollama` 发布更新内置引擎，带 SHA-256 校验、保留当前版本的 CUDA / ROCm 运行时、原子切换与失败回滚。
@@ -68,7 +70,8 @@
 | `engine\` | 内置官方 Ollama 引擎与 `engine.json` |
 | `models\` | 模型目录（默认）；可在全局设置中修改，删除文件夹前请先备份模型 |
 | `downloads\` | 引擎 / 面板更新下载目录 |
-| `data\` | 设置（`settings.json`）、日志与临时数据 |
+| `data\` | 设置（`settings.json`，带 `schema_version` 迁移与旧版备份）、配置导出、临时数据 |
+| `data\logs\` | 运行日志：`engine.log`（Ollama 引擎输出，10 MB 滚动）、`panel.log`（面板动作）、`crash-*.log`（崩溃报告） |
 | `source\` | 随包附带的可复现源码快照 |
 
 ## 从源码构建
@@ -113,3 +116,30 @@ licenses\   Slint 许可文本
 - **二进制发行包**（安装程序与便携包）按 **GPL-3.0-only** 分发，见 `LICENSE`；本仓库公开的源码即对应源码获取来源。
 - 内置 Ollama 引擎归 Ollama 项目所有，遵循其 MIT 许可；CUDA / Vulkan / ROCm 运行时组件遵循各自许可，详见各发行包 `engine\lib\ollama\` 内的许可文件与 `THIRD-PARTY-NOTICES.txt`。
 - 界面使用 Slint 框架（GPL / 免版税 / 商业多许可），当前发行包按 GPL 兼容方式使用，许可文本见 `licenses\Slint\`。如将来改为闭源分发或上架应用商店，需要切换到 Slint 相应的免版税或商业许可。
+
+## 更新日志
+
+### v1.2.0（2026-12-26）
+
+**稳定性与排错**
+
+- 引擎输出落盘：`ollama serve` 的 stdout / stderr 写入 `data\logs\engine.log`（超过 10 MB 滚动到 `engine.prev.log`），面板自身的启停、切端口、导入导出、检查更新等动作写入 `data\logs\panel.log`；日志页改为读取这两个文件（旧版 `%LOCALAPPDATA%\Ollama\*.log` 若存在仍会附带显示）。
+- 全局崩溃兜底：安装 panic hook，写 `data\logs\crash-时间.log`（时间、版本、线程、位置、信息 + 出错线程调用栈 Backtrace）并记标记；下次启动时在界面提示上一次异常退出及报告路径，不再“窗口直接消失”。
+- 端口占用明确提示：启动引擎 / 换端口 / 自动启动时，若端口被其它程序占用，直接显示占用进程名与 PID（`netstat -ano` + `tasklist`），并引导到「全局设置」换端口，不再白等 45 秒超时。
+- 配置 schema 版本：`settings.json` 增加 `schema_version`（当前为 2）；读取旧版配置时自动迁移（例如 host 补全 `http://`），迁移前把原始文件备份为 `data\settings.v0.bak.json`。
+- 配置导出 / 导入：全局设置新增「配置备份」卡片，导出 `settings.json` 为 JSON；导入时先校验是本程序配置再应用，立即重启 Ollama，失败自动回滚原配置（界面语言不随配置文件跳变）。
+
+**界面与工程**
+
+- 新增「引擎详细日志（OLLAMA_DEBUG=1）」开关，切换后自动重启引擎生效（不覆盖你在环境变量里手写的 `OLLAMA_DEBUG`）。
+- 去掉重复入口：服务页的「版本检查」卡片删除，统一由「引擎」页的「检查官方最新版」承担（检查期间显示进度文案并禁用相关按钮）。
+- 日志降噪：Ollama 每次轮询产生的 [GIN] ... /api/ps 访问日志行默认折叠（日志末尾提示折叠了多少行），打开「引擎详细日志」后显示全部。
+- 导出配置提醒：导出时若环境变量里含疑似凭据（名称带 KEY / TOKEN / SECRET / PASSWORD / AUTH，或 URL 带 user@host），在提示里点明这些变量名，提醒分享前脱敏。
+- 单实例更稳：第二个实例改为按“同一 exe 名的进程所拥有的可见窗口”查找已有面板（不再依赖窗口标题），并对最小化窗口还原、置前。
+- i18n 漏翻清理：日志页兜底文案、崩溃提示等改为随界面语言切换（英文界面不再出现中文兜底文案）。
+- 源码拆分：`window_icon`、`single_instance`、`logging` 拆为独立模块文件，`main.rs` 体积下降。
+- 单元测试：从 5 个增加到 21 个（settings 迁移 / 导入校验 / 敏感环境变量识别 / port / service_env、update 版本比较与仓库解析、参数布尔归一化、模型名校验、引擎访问日志折叠、崩溃报告落盘）。
+- 版本号升至 **1.2.0**（Cargo.toml / exe 资源版本 / 面板版本展示）。
+- 新增单测 4 个（日志 [GIN] 折叠 2 个、敏感环境变量识别 2 个），全部 21 个单测通过。
+
+**已知未做（计划 v1.3）**：模型批量操作与自定义排序、下载队列、托盘常驻与菜单、显存/内存实时曲线、深色主题、i18n 抽离为词典文件。
