@@ -1,55 +1,50 @@
-# Ollama 控制面板 v1.1.0
+# Ollama 控制面板 v1.2.0（NVIDIA 版）— 更新说明
 
-原生 Rust + Slint 的 Windows Ollama 桌面控制面板升级版：程序、官方 Ollama 引擎、模型与设置都在同一个文件夹内。
+发布时间：2026-12-26 · 适用：Windows 10 / 11 x64
 
-![Ollama 控制面板主界面](https://github.com/Mobuzer/ollama-control-panel/releases/download/v1.1.0/screenshot-main.png)
+本次是**稳定性与排错**为主的更新：引擎日志终于落盘、崩溃不再静默消失、端口被占会告诉你被谁占了；同时补上配置版本号与导出/导入，工程侧补了单元测试并拆分了源码。
 
-![参数推荐（内存硬钳制）](https://github.com/Mobuzer/ollama-control-panel/releases/download/v1.1.0/screenshot-recommendation.png)
+## 一、稳定性与排错（P0）
 
-## 下载
+- **引擎日志落盘**：`ollama serve` 的 stdout / stderr 实时写入 `data\logs\engine.log`；单文件超过 10 MB 自动滚动为 `engine.prev.log`。面板自身的启停、切端口、导入导出配置、检查更新等动作写入 `data\logs\panel.log`。
+- **日志页重做**：改为读取 `data\logs\`（`engine.log` → `engine.prev.log` → `panel.log` → `crash-*.log`），旧版 `%LOCALAPPDATA%\Ollama\*.log` 若存在仍会附带显示；「打开目录」直接打开 `data\logs\`。
+- **崩溃兜底**：安装全局 panic hook。任何线程 panic 都会写 `data\logs\crash-时间.log`（时间、版本、线程、位置、信息），并留下标记；**下次启动时界面直接提示**上一次异常退出及报告路径，不再“窗口直接消失”。
+- **端口占用明确提示**：自动启动 / 手动启动 / 切换端口时，如果端口被其它程序占着，直接显示 `占用进程名 + PID`（`netstat -ano` + `tasklist`），提示到「全局设置」换端口，不再白白等 45 秒超时。
 
-三版均提供 **安装程序（推荐）** 与 **便携包（免安装）**：
+## 二、配置管理（P1）
 
-| 版本 | 安装程序 | 便携包 |
-| --- | --- | --- |
-| CPU 版（CPU + Vulkan，约 42 MB） | `OllamaControlPanel-v1.1.0-CPU-installer.exe` | `OllamaControlPanel-v1.1.0-CPU-portable.zip` |
-| NVIDIA 版（CPU + Vulkan + CUDA 12/13，约 1.73 GB） | `OllamaControlPanel-v1.1.0-NVIDIA-installer.exe` | `OllamaControlPanel-v1.1.0-NVIDIA-portable.zip` |
-| AMD 版（CPU + Vulkan + ROCm 7.1，约 389 MB） | `OllamaControlPanel-v1.1.0-AMD-installer.exe` | `OllamaControlPanel-v1.1.0-AMD-portable.zip` |
+- **`schema_version`**：`settings.json` 增加 `schema_version` 字段（当前 = 2）。读取 1.1.0 及更早的配置时自动迁移（host 统一补 `http://` 等），迁移前把原始文件备份为 `data\settings.v0.bak.json`。
+- **导出 / 导入配置**：全局设置 → 底部新增「配置备份」卡片。
+  - 导出：把 `settings.json`（端口、路径、每个模型的参数、环境变量等）存成 JSON 文件。
+  - 导入：先校验确实是本程序配置，再应用并自动重启 Ollama；失败自动回滚到原配置。界面语言不随配置文件跳变。
 
-校验值见 `SHA256SUMS.txt`。
+## 三、界面与体验
 
-## 本次更新
+- 新增「**引擎详细日志（OLLAMA_DEBUG=1）**」开关（全局设置 → 缓存与加速）：切换后自动重启 Ollama 生效；不会覆盖你手动写在环境变量里的 `OLLAMA_DEBUG`。
+- i18n 漏翻清理：日志页兜底文案、崩溃提示等全部随界面语言切换，英文界面不再冒出中文。
+- 去重：服务页与引擎页原本各有一个「版本检查」，调用同一个接口却各存一份提示（互相不同步）。已删除服务页的重复卡片，只保留引擎页的「检查官方最新版 / 下载并更新引擎」，检查期间按钮自动禁用并显示“正在检查…”。
 
-- **参数推荐：内存硬钳制**
-  - 读取空闲物理内存、系统提交上限与可用提交额度。
-  - 按模型 `model_info` 中的 `block_count`、`full_attention_interval`、`head_count_kv`、`key_length/value_length` 等字段估算 KV 缓存，计入 KV 精度（f16 / q8_0 / q4_0）和当前并发数。
-  - 三档推荐（省显存 / 均衡·推荐 / 满血）均受可用内存上限约束，并显示「预计占用 X GB / 可用 Y GB」。
-  - 满血档因内存受限被截断时说明原因（如「受内存限制，满血档已降至 32K」）；不可用的档位标红且无法应用。
-  - 手动填写超过硬件上限的 `num_ctx` 时拒绝保存并说明原因；并发数改变后推荐自动重算。
-  - 推荐弹窗说明区会提示模型自带的 `num_ctx` 默认值。
-- **局域网访问加固**
-  - 默认仍为关闭；开启前弹出确认框，显示本机局域网 IP、当前网段和「同网段任何设备都能使用你的模型」的风险。
-  - Windows 防火墙规则改为仅放行本机所在网段（`LocalSubnet`），不再对所有网段放行。
-  - 创建/更新防火墙规则需要管理员权限（UAC）；未获批准或失败时保持关闭并明确提示。
-  - 关闭时不确认、立即切回 `127.0.0.1` 并删除规则；卸载程序也会清理该防火墙规则。
-  - 从旧版本升级且原本已开启局域网时，启动后按新规则重建。
-- **扫描导入空间预检**
-  - 开始导入前按「所需空间 × 1.1」检查目标 `models\` 所在磁盘的可用空间；不足时禁用导入按钮并显示需要释放多少空间。
-- **许可证说明**
-  - 明确源码 MIT（`LICENSE-MIT`）与二进制发行包 GPL-3.0-only（`LICENSE`）的关系，本仓库即对应源码获取来源。
-  - 补充 Slint 多许可说明：将来改为闭源分发或上架商店时需切换到 Slint 对应许可。
-- **内置官方 Ollama 引擎保持 v0.40.24**：CPU / NVIDIA / AMD 三版仍可共存，模型目录仍默认在程序目录 `models\`。
+## 四、工程
 
-## 验证与已知说明
+- 源码拆分：`window_icon`、`single_instance`、`logging` 从 `main.rs` 拆为独立模块文件。
+- 单元测试：5 → 17 个，新增 settings 迁移 / 导入校验 / port / service_env、update 版本比较与仓库解析、参数布尔归一化、模型名校验。
+- 版本号 1.2.0：Cargo.toml、exe 资源版本、面板版本展示同步。
 
-- 推荐估算与内存钳制已在本机验证；推荐值仍为估算，实际提交内存以 `llama-server.exe` 运行情况为准。
-- AMD 版本机无 AMD 显卡，仅验证引擎启动到 API 0.40.24、面板拉起引擎及回退 Vulkan / CPU；未做 ROCm 实机推理验证，显存未知时不按显存硬猜。
-- 安装程序未做商业代码签名，Windows SmartScreen 可能提示“未知发布者”；请以本页 Release 资产和 `SHA256SUMS.txt` 为准。
-- 仅支持 Windows 10 / 11 x64；暂未提供 Linux / macOS 版本。
+## 五、升级方式
 
-## 许可
+1. 关闭正在运行的面板（托盘/任务管理器结束 `Ollama控制面板.exe`）。
+2. 用新版 `Ollama控制面板.exe` 覆盖程序目录里的旧文件（`models\`、`data\`、`engine\` 保持不变；`data\settings.json` 会在首次启动时自动迁移到 schema v2）。
+3. 启动后用「日志」页确认 `data\logs\engine.log` 已有输出。
 
-- **原创源码**采用 **MIT** 许可，见 `LICENSE-MIT`。
-- **二进制发行包**按 **GPL-3.0-only** 分发，见 `LICENSE`；本仓库公开的源码即对应源码获取来源。
-- 内置 Ollama 引擎为官方 v0.40.24（MIT）；CUDA / Vulkan / ROCm 运行时组件遵循各自许可，详见 `THIRD-PARTY-NOTICES.txt` 与包内 `engine\lib\ollama\`。
-- Slint 采用 GPL / 免版税 / 商业多许可，许可见 `licenses\Slint\`；将来改为闭源分发或上架应用商店需切换 Slint 相应许可。
+## 六、已知未做（计划 v1.3）
+
+模型批量操作与自定义排序、下载队列、托盘常驻与菜单、显存/内存实时曲线、深色主题、i18n 抽离为词典文件。
+
+## 七、校验
+
+见同目录 `SHA256SUMS.txt`。
+## 发布包说明
+
+- 本版目前只提供 **NVIDIA 版便携包** `OllamaControlPanel-v1.2.0-NVIDIA-portable.zip`（解压即用，内含本版面板 exe、本说明与校验和）。CPU / AMD 版暂沿用 v1.1.0 发布包；仓库源码已同步至 v1.2.0。
+- 校验：`SHA256SUMS.txt`（同时列出 zip 与其中 exe 的 SHA-256）。
+- 同版补充：日志页默认折叠 `[GIN]` 轮询访问行（「引擎详细日志」打开后全量显示）；导出配置时提示疑似含凭据的环境变量名；崩溃报告附带 Backtrace；第二实例按同 exe 进程枚举窗口唤出已有面板；单测增至 21 个。
