@@ -443,6 +443,24 @@ component InfoCard inherits Rectangle {
     border-radius: 12px;
 }
 
+component Spark inherits Rectangle {
+    in property <[float]> vals;
+    in property <color> tint: #4C8DF5;
+    background: transparent;
+    HorizontalLayout {
+        x: 0px; y: 0px;
+        width: parent.width;
+        height: parent.height;
+        alignment: end;
+        spacing: 1px;
+        for v in vals : Rectangle {
+            horizontal-stretch: 1;
+            height: max(2px, parent.height * clamp(v, 0.0, 1.0));
+            background: tint;
+            border-radius: 1px;
+        }
+    }
+}
 export component AppWindow inherits Window {
     title: root.en ? "Ollama Control Panel" : "Ollama 控制面板";
     no-frame: true;
@@ -467,6 +485,8 @@ export component AppWindow inherits Window {
     in-out property <string> ram-text: "—";
     in-out property <float> gpu-pct: 0.0;
     in-out property <string> gpu-text: "—";
+    in-out property <[float]> ram-hist: [];
+    in-out property <[float]> gpu-hist: [];
     in-out property <string> search-text: "";
     in-out property <string> sort-label: "默认";
     in-out property <string> model-count: "";
@@ -804,7 +824,7 @@ export component AppWindow inherits Window {
 
             // resource tile
             Rectangle {
-                height: 96px;
+                height: 170px;
                 border-radius: 13px;
                 background: #FFFFFF;
                 border-width: 1px;
@@ -829,12 +849,19 @@ export component AppWindow inherits Window {
                         ThinBar { ratio: root.ram-pct; horizontal-stretch: 1; }
                         Text { width: 72px; text: root.ram-text; font-size: 10px; color: #424A59; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
                     }
+                    Spark { height: 22px; vals: root.ram-hist; tint: #4C8DF5; }
                     HorizontalLayout {
                         spacing: 8px;
                         cross-axis-alignment: center;
                         Text { width: 32px; text: root.en ? "VRAM" : "显存"; font-size: 10px; color: #5F6878; vertical-alignment: center; }
                         ThinBar { ratio: root.gpu-pct; horizontal-stretch: 1; }
                         Text { width: 72px; text: root.gpu-text; font-size: 10px; color: #424A59; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+                    }
+                    Spark { height: 22px; vals: root.gpu-hist; tint: #7A5AF8; }
+                    Text {
+                        text: root.en ? "Trend: last 90 s (3 s samples)" : "走势：近 90 秒（每 3 秒采样）";
+                        font-size: 9px;
+                        color: #929AA9;
                     }
                 }
             }
