@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod engine;
+mod i18n;
 mod ollama;
 mod settings;
 mod sysinfo;
@@ -21,12 +22,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 slint::include_modules!();
 
+use i18n::{chat_status, l};
+
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[cfg(target_os = "windows")]
 mod single_instance;
 #[cfg(target_os = "windows")]
 mod window_icon;
+#[cfg(target_os = "windows")]
+mod tray;
 mod logging;
 
 struct Snap {
@@ -113,6 +118,10 @@ struct AppState {
     ram_hist: Vec<f32>,
     gpu_hist: Vec<f32>,
     last_hist_sample: std::time::Instant,
+    batch_mode: bool,
+    checked: std::collections::BTreeSet<String>,
+    rows: Vec<String>,
+    pull_queue: Vec<String>,
 }
 
 impl AppState {
@@ -162,6 +171,10 @@ impl AppState {
             panel_has_update: false,
             panel_asset: None,
             panel_cancel: Arc::new(AtomicBool::new(false)),
+            batch_mode: false,
+            checked: std::collections::BTreeSet::new(),
+            rows: Vec::new(),
+            pull_queue: Vec::new(),
             ram_hist: Vec::new(),
             gpu_hist: Vec::new(),
             last_hist_sample: std::time::Instant::now(),
@@ -222,9 +235,6 @@ fn param_schema() -> Vec<ParamDef> {
     ]
 }
 
-fn l(en: bool, zh: &str, en_s: &str) -> String {
-    if en { en_s.to_string() } else { zh.to_string() }
-}
 
 fn lock(state: &Arc<Mutex<AppState>>) -> MutexGuard<'_, AppState> {
     match state.lock() {
@@ -587,6 +597,14 @@ fn auto_caps(show: Option<&Value>, model: Option<&ollama::ModelInfo>) -> [bool; 
     [vision, tools, thinking]
 }
 
+/// 能力标记只显示模型本身具备（或用户手动开过）的项；返回值是 [vision, tools, thinking] 的下标。
+fn visible_cap_indices(base: [bool; 3], overrides: &BTreeMap<String, bool>) -> Vec<usize> {
+    const KEYS: [&str; 3] = ["vision", "tools", "thinking"];
+    (0..3)
+        .filter(|&i| base[i] || overrides.get(KEYS[i]) == Some(&true))
+        .collect()
+}
+
 fn model_by_name<'a>(models: &'a [ollama::ModelInfo], name: &str) -> Option<&'a ollama::ModelInfo> {
     models.iter().find(|m| m.name == name)
 }
@@ -602,6 +620,8 @@ fn selected_raw_params(st: &AppState) -> BTreeMap<String, String> {
 fn render_sidebar(ui: &AppWindow, st: &mut AppState) {
     let en = st.settings.en;
     ui.set_en(en);
+    ui.set_dark(st.settings.dark);
+    ui.global::<Palette>().set_dark(st.settings.dark);
     ui.set_status_online(st.online);
     let title = if st.online {
         l(en, "Ollama 在线", "Ollama online")
@@ -648,26 +668,21 @@ fn render_sidebar(ui: &AppWindow, st: &mut AppState) {
     );
 
     let q = ui.get_search_text().to_string().trim().to_ascii_lowercase();
-    let mut list: Vec<ollama::ModelInfo> = st
-        .models
-        .iter()
-        .filter(|m| q.is_empty() || m.name.to_ascii_lowercase().contains(&q) || m.meta_text().to_ascii_lowercase().contains(&q))
-        .cloned()
-        .collect();
-    match st.sort_mode {
-        1 => list.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
-        2 => list.sort_by(|a, b| b.size.cmp(&a.size)),
-        _ => {}
-    }
+    let list = visible_models(st, &q);
     ui.set_sort_label(
         match st.sort_mode {
             1 => l(en, "名称", "Name"),
             2 => l(en, "大小", "Size"),
+            3 => l(en, "自定义", "Custom"),
             _ => l(en, "默认", "Default"),
         }
         .into(),
     );
     ui.set_model_count(format!("{}/{}", list.len(), st.models.len()).into());
+    ui.set_batch_mode(st.batch_mode);
+    ui.set_checked_count(st.checked.len() as i32);
+    ui.set_custom_sort(st.sort_mode == 3);
+    st.rows = list.iter().map(|m| m.name.clone()).collect();
     let rows: Vec<ModelRow> = list
         .iter()
         .map(|m| ModelRow {
@@ -676,6 +691,7 @@ fn render_sidebar(ui: &AppWindow, st: &mut AppState) {
             size_text: m.size_text().into(),
             running: is_loaded(&st.running, &m.name),
             selected: m.name == st.selected,
+            checked: st.checked.contains(&m.name),
         })
         .collect();
     ui.set_models(ModelRc::new(VecModel::from(rows)));
@@ -695,6 +711,129 @@ fn render_sidebar(ui: &AppWindow, st: &mut AppState) {
         })
         .collect();
     ui.set_running(ModelRc::new(VecModel::from(run_rows)));
+}
+
+/// 开始下载（拉取）一个模型；结束后若状态里有排队中的名字则自动继续。
+fn start_pull(ui: &AppWindow, state: &Arc<Mutex<AppState>>, name: String) {
+    let (host, cancel, ui_weak, state_t, en) = {
+        let mut st = lock(state);
+        st.dialog_busy = true;
+        st.dialog_cancel = Arc::new(AtomicBool::new(false));
+        (st.settings.effective_host(), st.dialog_cancel.clone(), ui.as_weak(), state.clone(), st.settings.en)
+    };
+    ui.set_dialog_busy(true);
+    ui.set_dialog_progress(0.0);
+    ui.set_dialog_status(l(en, "正在连接 Ollama…", "Connecting to Ollama…").into());
+    let name_for_thread = name.clone();
+    thread::spawn(move || {
+        let mut last_emit = Instant::now();
+        let mut last_done = 0u64;
+        let mut last_tick = Instant::now();
+        let mut speed = 0.0f64;
+        let mut progress_buf = (0.0f32, String::new());
+        let ui_weak2 = ui_weak.clone();
+        let res = ollama::pull_model(&host, &name_for_thread, &cancel, |p| {
+            if p.completed.saturating_sub(last_done) > 0 && last_tick.elapsed().as_secs_f64() > 0.4 {
+                let dt = last_tick.elapsed().as_secs_f64();
+                speed = p.completed.saturating_sub(last_done) as f64 / dt;
+                last_done = p.completed;
+                last_tick = Instant::now();
+            }
+            let ratio = if p.total > 0 { (p.completed as f32 / p.total as f32).clamp(0.0, 1.0) } else { 0.0 };
+            let text = format!(
+                "{} {}{} · {}{}",
+                p.status,
+                p.digest,
+                if p.total > 0 { format!(" · {:.1}%", ratio * 100.0) } else { String::new() },
+                format!("{}/{}", ollama::fmt_bytes(p.completed), ollama::fmt_bytes(p.total)),
+                if speed > 0.0 { format!(" · {}/s", ollama::fmt_bytes(speed as u64)) } else { String::new() }
+            );
+            progress_buf = (ratio, text);
+            if last_emit.elapsed() > Duration::from_millis(180) || p.done {
+                last_emit = Instant::now();
+                let (r, t) = progress_buf.clone();
+                let uw = ui_weak2.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = uw.upgrade() {
+                        ui.set_dialog_progress(r);
+                        ui.set_dialog_status(t.into());
+                    }
+                });
+            }
+        });
+        let settings_clone = lock(&state_t).settings.clone();
+        let snap = take_snapshot(&settings_clone);
+        post(ui_weak, state_t, move |ui, st, state_arc| {
+            st.dialog_busy = false;
+            ui.set_dialog_busy(false);
+            apply_snapshot(ui, st, snap);
+            render_all(ui, st);
+            let en = st.settings.en;
+            match res {
+                Ok(()) => {
+                    let next = {
+                        let mut s2 = lock(&state_arc);
+                        if s2.pull_queue.is_empty() {
+                            None
+                        } else {
+                            Some(s2.pull_queue.remove(0))
+                        }
+                    };
+                    match next {
+                        Some(nx) => {
+                            ui.set_dialog_status(
+                                l(en, &format!("下载完成：{name}；队列继续：{nx}"), &format!("Pulled {name}; next in queue: {nx}")).into(),
+                            );
+                            start_pull(ui, &state_arc.clone(), nx);
+                        }
+                        None => {
+                            ui.set_dialog_kind(0);
+                            ui.set_notice(l(en, &format!("下载完成：{name}"), &format!("Pulled {name}")).into());
+                        }
+                    }
+                }
+                Err(e) => {
+                    if let Ok(mut s2) = state_arc.try_lock() {
+                        s2.pull_queue.clear();
+                    }
+                    if e.contains("取消") || e.eq_ignore_ascii_case("cancelled") {
+                        ui.set_dialog_status(l(en, "已取消", "Cancelled").into());
+                    } else {
+                        ui.set_dialog_status(format!("{}: {e}", l(en, "下载失败", "Pull failed")).into());
+                    }
+                }
+            }
+        });
+    });
+}
+/// 过滤 + 排序后的模型列表（界面行序 = 这个顺序，供渲染与批量勾选/移动共用）。
+fn visible_models(st: &AppState, q: &str) -> Vec<ollama::ModelInfo> {
+    let mut list: Vec<ollama::ModelInfo> = st
+        .models
+        .iter()
+        .filter(|m| q.is_empty() || m.name.to_ascii_lowercase().contains(q) || m.meta_text().to_ascii_lowercase().contains(q))
+        .cloned()
+        .collect();
+    match st.sort_mode {
+        1 => list.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
+        2 => list.sort_by(|a, b| b.size.cmp(&a.size)),
+        3 => list.sort_by(|a, b| {
+            let ia = st.settings.model_order.iter().position(|x| x == &a.name).unwrap_or(usize::MAX);
+            let ib = st.settings.model_order.iter().position(|x| x == &b.name).unwrap_or(usize::MAX);
+            ia.cmp(&ib).then(a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+        }),
+        _ => {}
+    }
+    list
+}
+
+/// 把当前模型名按“现有自定义顺序 + 缺失的按当前显示顺序补上”整理成完整顺序表。
+fn normalized_model_order(st: &AppState) -> Vec<String> {
+    let mut order: Vec<String> = st.settings.model_order.iter().filter(|x| st.models.iter().any(|m| &m.name == *x)).cloned().collect();
+    let mut rest: Vec<String> = st.rows.iter().filter(|r| !order.contains(r)).cloned().collect();
+    rest.sort_by_key(|s| s.to_ascii_lowercase());
+    order.append(&mut rest);
+    order
 }
 
 fn render_selected(ui: &AppWindow, st: &mut AppState) {
@@ -799,10 +938,12 @@ fn render_selected(ui: &AppWindow, st: &mut AppState) {
         ("tools", l(en, "调工具", "Tools")),
         ("thinking", l(en, "思考", "Thinking")),
     ];
+    // 只列出模型本身具备（或用户手动打开过）的能力；没有的能力整块不显示
     let mut caps: Vec<CapRow> = Vec::new();
-    for (i, (k, label)) in cap_defs.iter().enumerate() {
+    for i in visible_cap_indices(base, &overrides) {
+        let (k, label) = &cap_defs[i];
         let on = overrides.get(*k).copied().unwrap_or(base[i]);
-        caps.push(CapRow { name: label.into(), on });
+        caps.push(CapRow { name: label.as_str().into(), on, idx: i as i32 });
     }
     ui.set_caps(ModelRc::new(VecModel::from(caps)));
 
@@ -1023,6 +1164,8 @@ fn render_settings(ui: &AppWindow, st: &mut AppState) {
     ui.set_set_maxloaded(s.env.get("OLLAMA_MAX_LOADED_MODELS").cloned().unwrap_or_else(|| "1".to_string()).into());
     ui.set_set_env_text(env_text_of(st).into());
     ui.set_debug_log(s.debug_log);
+    ui.set_tray_on_close(s.tray_on_close);
+    ui.set_dark(s.dark);
     ui.set_set_task(st.set_task.clone().into());
     ui.set_set_busy(st.set_busy);
 }
@@ -1084,10 +1227,12 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
     let en = st.settings.en;
     let target = PathBuf::from(st.settings.effective_models_dir());
     let target_free = free_space_bytes(&target);
+    let hidden_exists = st.scan_items.iter().filter(|e| e.state == "exists").count();
     let rows: Vec<ScanRow> = st
         .scan_items
         .iter()
         .enumerate()
+        .filter(|(_, e)| e.state != "exists")
         .map(|(i, e)| {
             let kind = if e.kind == "ollama" {
                 l(en, "Ollama 模型", "Ollama model")
@@ -1144,10 +1289,16 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
         l(en, "未找到可导入的模型", "No importable models found").to_string()
     } else {
         let ready = st.scan_items.iter().filter(|e| e.state == "ready" || e.state == "error").count();
-        if en {
-            format!("Found {} items · {} not in library", st.scan_items.len(), ready)
+        if hidden_exists > 0 && ready == 0 {
+            if en {
+                format!("All {} found items are already in the library (hidden)", hidden_exists)
+            } else {
+                format!("找到的 {} 项都已在库中（已隐藏）", hidden_exists)
+            }
+        } else if en {
+            format!("Found {} items · {} not in library ({} already in library, hidden)", ready + hidden_exists, ready, hidden_exists)
         } else {
-            format!("找到 {} 项 · 其中 {} 项尚未导入", st.scan_items.len(), ready)
+            format!("找到 {} 项 · 其中 {} 项尚未导入（{} 项已在库中，已隐藏）", ready + hidden_exists, ready, hidden_exists)
         }
     };
     ui.set_scan_summary(summary.into());
@@ -1706,7 +1857,14 @@ fn main() {
     {
         let state_c = state.clone();
         ui.window().on_close_requested(move || {
-            let stop = lock(&state_c).settings.stop_engine_on_close;
+            let (stop, tray_on) = {
+                let st = lock(&state_c);
+                (st.settings.stop_engine_on_close, st.settings.tray_on_close)
+            };
+            if tray_on {
+                logging::info("close requested -> hidden to tray");
+                return slint::CloseRequestResponse::HideWindow;
+            }
             logging::info(&format!("close requested (stop_engine_on_close={stop})"));
             if stop {
                 settings::stop_ollama();
@@ -1778,6 +1936,8 @@ fn main() {
             st.settings.en = !st.settings.en;
             let en = st.settings.en;
             let _ = settings::save_settings(&st.settings);
+            #[cfg(target_os = "windows")]
+            tray::set_lang(en);
             let old_status = ui_c.get_chat_status().to_string();
             render_all(&ui_c, &mut st);
             if ui_c.get_page() == 4 {
@@ -1785,18 +1945,8 @@ fn main() {
                 ui_c.set_log_meta(meta.into());
                 ui_c.set_log_text(text.into());
             }
-            let new_status = match old_status.as_str() {
-                "完成" | "Done" => l(en, "完成", "Done").to_string(),
-                "已停止" | "Stopped" => l(en, "已停止", "Stopped").to_string(),
-                "请求中…" | "Requesting…" => l(en, "请求中…", "Requesting…").to_string(),
-                "生成中…" | "Generating…" => l(en, "生成中…", "Generating…").to_string(),
-                "正在停止…" | "Stopping…" => l(en, "正在停止…", "Stopping…").to_string(),
-                "没有可用模型，先下载一个本地模型" | "No model available; pull a local model first" => {
-                    l(en, "没有可用模型，先下载一个本地模型", "No model available; pull a local model first").to_string()
-                }
-                "模型没有返回内容" | "Model returned no content" => l(en, "模型没有返回内容", "Model returned no content").to_string(),
-                _ => old_status,
-            };
+            let new_status = chat_status(en, &old_status);
+
             ui_c.set_chat_status(new_status.into());
             let notice = l(en, "已切换为中文界面", "Switched to English");
             ui_c.set_notice(notice.into());
@@ -1841,8 +1991,138 @@ fn main() {
         let state_c = state.clone();
         ui.on_sort_toggle(move || {
             let mut st = lock(&state_c);
-            st.sort_mode = (st.sort_mode + 1) % 3;
+            st.sort_mode = (st.sort_mode + 1) % 4;
+            if st.sort_mode == 3 {
+                let order = normalized_model_order(&st);
+                st.settings.model_order = order;
+                let _ = settings::save_settings(&st.settings);
+            }
             render_sidebar(&ui_c, &mut st);
+        });
+    }
+
+    // 批量选择 / 批量操作 / 自定义排序移动
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_batch_toggle(move || {
+            let mut st = lock(&state_c);
+            st.batch_mode = !st.batch_mode;
+            if !st.batch_mode {
+                st.checked.clear();
+            }
+            render_sidebar(&ui_c, &mut st);
+        });
+    }
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_model_check(move |idx| {
+            let mut st = lock(&state_c);
+            if let Some(n) = st.rows.get(idx as usize).cloned() {
+                if !st.checked.remove(&n) {
+                    st.checked.insert(n);
+                }
+            }
+            render_sidebar(&ui_c, &mut st);
+        });
+    }
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_model_move(move |idx, delta| {
+            let mut st = lock(&state_c);
+            if let Some(n) = st.rows.get(idx as usize).cloned() {
+                let mut order = normalized_model_order(&st);
+                if let Some(pos) = order.iter().position(|x| x == &n) {
+                    let np = pos as i32 + delta;
+                    if np >= 0 && (np as usize) < order.len() {
+                        order.swap(pos, np as usize);
+                    }
+                }
+                st.settings.model_order = order;
+                let _ = settings::save_settings(&st.settings);
+            }
+            render_sidebar(&ui_c, &mut st);
+        });
+    }
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_batch_unload(move || {
+            let mut st = lock(&state_c);
+            let host = st.settings.effective_host();
+            let en = st.settings.en;
+            let names: Vec<String> = st.checked.iter().cloned().collect();
+            if names.is_empty() {
+                return;
+            }
+            let mut ok = 0usize;
+            let mut last_err = String::new();
+            for n in &names {
+                match ollama::unload_model(&host, n) {
+                    Ok(()) => ok += 1,
+                    Err(e) => last_err = e,
+                }
+            }
+            st.checked.clear();
+            let msg = if last_err.is_empty() {
+                l(en, &format!("已卸下 {} 个模型", ok), &format!("Unloaded {} model(s)", ok))
+            } else {
+                format!("{}: {last_err}", l(en, "批量卸下部分失败", "Batch unload failed"))
+            };
+            ui_c.set_notice(msg.into());
+            drop(st);
+            refresh_async_soon(&ui_c, &state_c, false);
+            render_sidebar(&ui_c, &mut lock(&state_c));
+        });
+    }
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_batch_delete(move || {
+            let mut st = lock(&state_c);
+            let host = st.settings.effective_host();
+            let en = st.settings.en;
+            let names: Vec<String> = st.checked.iter().cloned().collect();
+            if names.is_empty() {
+                return;
+            }
+            let mut ok = 0usize;
+            let mut last_err = String::new();
+            for n in &names {
+                match ollama::delete_model(&host, n) {
+                    Ok(()) => {
+                        ok += 1;
+                        st.settings.model_params.remove(n);
+                        st.settings.model_caps.remove(n);
+                        st.settings.model_order.retain(|x| x != n);
+                        if st.settings.last_model == *n {
+                            st.settings.last_model.clear();
+                        }
+                        if st.settings.chat_model == *n {
+                            st.settings.chat_model.clear();
+                        }
+                        if st.selected == *n {
+                            st.selected.clear();
+                            st.show = None;
+                            st.show_error.clear();
+                        }
+                    }
+                    Err(e) => last_err = e,
+                }
+            }
+            let _ = settings::save_settings(&st.settings);
+            st.checked.clear();
+            let msg = if last_err.is_empty() {
+                l(en, &format!("已删除 {} 个模型", ok), &format!("Deleted {} model(s)", ok))
+            } else {
+                format!("{}: {last_err}", l(en, "批量删除部分失败", "Batch delete failed"))
+            };
+            ui_c.set_notice(msg.into());
+            drop(st);
+            refresh_async_soon(&ui_c, &state_c, false);
+            render_all(&ui_c, &mut lock(&state_c));
         });
     }
 
@@ -1853,20 +2133,8 @@ fn main() {
         ui.on_select_model(move |idx| {
             let name = {
                 let st = lock(&state_c);
-                // selected list is filtered/sorted; recompute same way
                 let q = ui_c.get_search_text().to_string().trim().to_ascii_lowercase();
-                let mut list: Vec<ollama::ModelInfo> = st
-                    .models
-                    .iter()
-                    .filter(|m| q.is_empty() || m.name.to_ascii_lowercase().contains(&q) || m.meta_text().to_ascii_lowercase().contains(&q))
-                    .cloned()
-                    .collect();
-                match st.sort_mode {
-                    1 => list.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
-                    2 => list.sort_by(|a, b| b.size.cmp(&a.size)),
-                    _ => {}
-                }
-                list.get(idx as usize).map(|m| m.name.clone()).unwrap_or_default()
+                visible_models(&st, &q).get(idx as usize).map(|m| m.name.clone()).unwrap_or_default()
             };
             if !name.is_empty() {
                 select_model(&ui_c, &state_c, name);
@@ -1983,7 +2251,7 @@ fn main() {
         let ui_c = ui.clone();
         let state_c = state.clone();
         ui.on_open_pull(move || {
-            spawn_dialog_open(&ui_c, &state_c, 1, "下载模型", "Pull model", "输入 Ollama 库里的模型名，例如 qwen3:8b、llama3.2:3b。下载直接写入 Ollama 模型目录，进度显示在这里。", "Enter a model name from the Ollama library, e.g. qwen3:8b or llama3.2:3b. It downloads into the Ollama models folder.", "", "例如 qwen3:8b", "e.g. qwen3:8b", true);
+            spawn_dialog_open(&ui_c, &state_c, 1, "下载模型", "Pull model", "输入 Ollama 库里的模型名，例如 qwen3:8b、llama3.2:3b。可以用逗号、分号、空格或换行一次填多个名字排成下载队列，下完一个自动开始下一个。", "Enter one or more model names from the Ollama library, e.g. qwen3:8b, llama3.2:3b — separate with commas, semicolons, spaces or newlines to queue them; the next starts automatically.", "", "例如 qwen3:8b", "e.g. qwen3:8b", true);
         });
     }
     {
@@ -2123,79 +2391,20 @@ fn main() {
             };
             match kind {
                 1 => {
-                    let name = ui_c.get_dialog_input().trim().to_string();
-                    if name.is_empty() {
+                    let raw = ui_c.get_dialog_input().trim().to_string();
+                    let names: Vec<String> = raw
+                        .split(|c: char| c == ',' || c == '，' || c == '\n' || c == '\r' || c == ' ' || c == ';' || c == '；')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if names.is_empty() {
                         set_status(l(en, "请填写模型名称", "Please enter a model name"));
                         return;
                     }
-                    let (host, cancel, ui_weak, state_t) = {
-                        let mut st = lock(&state_c);
-                        st.dialog_busy = true;
-                        st.dialog_cancel = Arc::new(AtomicBool::new(false));
-                        (st.settings.effective_host(), st.dialog_cancel.clone(), ui_c.as_weak(), state_c.clone())
-                    };
-                    ui_c.set_dialog_busy(true);
-                    ui_c.set_dialog_progress(0.0);
-                    set_status(l(en, "正在连接 Ollama…", "Connecting to Ollama…"));
-                    thread::spawn(move || {
-                        let mut last_emit = Instant::now();
-                        let mut last_done = 0u64;
-                        let mut last_tick = Instant::now();
-                        let mut speed = 0.0f64;
-                        let mut progress_buf = (0.0f32, String::new());
-                        let ui_weak2 = ui_weak.clone();
-                        let res = ollama::pull_model(&host, &name, &cancel, |p| {
-                            if p.completed.saturating_sub(last_done) > 0 && last_tick.elapsed().as_secs_f64() > 0.4 {
-                                let dt = last_tick.elapsed().as_secs_f64();
-                                speed = p.completed.saturating_sub(last_done) as f64 / dt;
-                                last_done = p.completed;
-                                last_tick = Instant::now();
-                            }
-                            let ratio = if p.total > 0 { (p.completed as f32 / p.total as f32).clamp(0.0, 1.0) } else { 0.0 };
-                            let text = format!(
-                                "{} {}{} · {}{}",
-                                p.status,
-                                p.digest,
-                                if p.total > 0 { format!(" · {:.1}%", ratio * 100.0) } else { String::new() },
-                                format!("{}/{}", ollama::fmt_bytes(p.completed), ollama::fmt_bytes(p.total)),
-                                if speed > 0.0 { format!(" · {}/s", ollama::fmt_bytes(speed as u64)) } else { String::new() }
-                            );
-                            progress_buf = (ratio, text);
-                            if last_emit.elapsed() > Duration::from_millis(180) || p.done {
-                                last_emit = Instant::now();
-                                let (r, t) = progress_buf.clone();
-                                let uw = ui_weak2.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(ui) = uw.upgrade() {
-                                        ui.set_dialog_progress(r);
-                                        ui.set_dialog_status(t.into());
-                                    }
-                                });
-                            }
-                        });
-                        let settings_clone = lock(&state_t).settings.clone();
-                        let snap = take_snapshot(&settings_clone);
-                        post(ui_weak, state_t, move |ui, st, _| {
-                            st.dialog_busy = false;
-                            ui.set_dialog_busy(false);
-                            apply_snapshot(ui, st, snap);
-                            render_all(ui, st);
-                            let en = st.settings.en;
-                            match res {
-                                Ok(()) => {
-                                    ui.set_dialog_kind(0);
-                                    ui.set_notice(l(en, &format!("下载完成：{name}"), &format!("Pulled {name}")).into());
-                                }
-                                Err(e) => {
-                                    if e.contains("取消") || e.eq_ignore_ascii_case("cancelled") {
-                                        ui.set_dialog_status(l(en, "已取消", "Cancelled").into());
-                                    } else {
-                                        ui.set_dialog_status(format!("{}: {e}", l(en, "下载失败", "Pull failed")).into());
-                                    }
-                                }
-                            }
-                        });
-                    });
+                    let mut it = names.into_iter();
+                    let first = it.next().unwrap();
+                    lock(&state_c).pull_queue = it.collect();
+                    start_pull(&ui_c, &state_c, first);
                 }
                 2 | 3 => {
                     let name = ui_c.get_dialog_input().trim().to_string();
@@ -3405,6 +3614,50 @@ fn main() {
         });
     }
 
+    // settings: minimize to tray on close
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_settings_tray_on_close_toggle(move |v| {
+            let mut st = lock(&state_c);
+            st.settings.tray_on_close = v;
+            let en = st.settings.en;
+            let _ = settings::save_settings(&st.settings);
+            logging::info(&format!("tray_on_close toggled -> {v}"));
+            ui_c.set_notice(
+                l(
+                    en,
+                    if v { "关闭窗口时最小化到托盘：已开启" } else { "关闭窗口时最小化到托盘：已关闭（关闭即退出）" },
+                    if v { "Minimize to tray on close: on" } else { "Minimize to tray on close: off (close quits)" },
+                )
+                .into(),
+            );
+        });
+    }
+
+    // settings: dark theme
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_settings_dark_toggle(move |v| {
+            let mut st = lock(&state_c);
+            st.settings.dark = v;
+            let en = st.settings.en;
+            let _ = settings::save_settings(&st.settings);
+            logging::info(&format!("dark theme toggled -> {v}"));
+            ui_c.set_dark(v);
+            ui_c.global::<Palette>().set_dark(v);
+            ui_c.set_notice(
+                l(
+                    en,
+                    if v { "已切换到深色主题" } else { "已切换到浅色主题" },
+                    if v { "Switched to dark theme" } else { "Switched to light theme" },
+                )
+                .into(),
+            );
+        });
+    }
+
     // settings: export / import configuration
     {
         let ui_c = ui.clone();
@@ -3992,6 +4245,49 @@ fn main() {
         }
     }
 
+    // 系统托盘常驻：图标 + 右键菜单
+    #[cfg(target_os = "windows")]
+    {
+        tray::set_lang(lock(&state).settings.en);
+        let ui_weak = ui.as_weak();
+        let state_w = state.clone();
+        tray::init(Box::new(move |act| {
+            let ui_weak = ui_weak.clone();
+            let state_w = state_w.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = ui_weak.upgrade() else { return };
+                let en = lock(&state_w).settings.en;
+                match act {
+                    tray::TrayAction::Show => {
+                        ui.show();
+                        ui.window().set_minimized(false);
+                    }
+                    tray::TrayAction::StartEngine => {
+                        let cfg = lock(&state_w).settings.clone();
+                        match settings::start_ollama(&cfg) {
+                            Ok(()) => ui.set_notice(l(en, "托盘：已启动 Ollama", "Tray: Ollama started").into()),
+                            Err(e) => ui.set_notice(format!("{}: {e}", l(en, "托盘：启动失败", "Tray: start failed")).into()),
+                        }
+                        refresh_async_soon(&ui, &state_w, false);
+                    }
+                    tray::TrayAction::StopEngine => {
+                        settings::stop_ollama();
+                        ui.set_notice(l(en, "托盘：已停止 Ollama", "Tray: Ollama stopped").into());
+                        refresh_async_soon(&ui, &state_w, false);
+                    }
+                    tray::TrayAction::Quit => {
+                        let stop = lock(&state_w).settings.stop_engine_on_close;
+                        logging::info(&format!("tray quit requested (stop_engine_on_close={stop})"));
+                        if stop {
+                            settings::stop_ollama();
+                        }
+                        let _ = slint::quit_event_loop();
+                    }
+                }
+            });
+        }));
+    }
+
     let run_res = ui.run();
     logging::mark_session_clean();
     logging::info(&format!("panel exiting (run_res={})", if run_res.is_ok() { "ok" } else { "err" }));
@@ -4167,6 +4463,8 @@ fn walk_manifests(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(PathBuf,
     }
 }
 
+/// 已安装模型名集合（统一小写）；`:latest` 的模型同时收一份不带标签的名字，
+/// 这样磁盘上的 GGUF 文件名（如 qwen3-8b）也能对上库里的 `qwen3-8b:latest`。
 fn target_installed_names(target: &Path) -> HashSet<String> {
     let mut set = HashSet::new();
     for sub in ["manifests-v2", "manifests"] {
@@ -4175,7 +4473,11 @@ fn target_installed_names(target: &Path) -> HashSet<String> {
             let mut out = Vec::new();
             walk_manifests(&root, &root, 0, &mut out);
             for (_, name, _, _) in out {
-                set.insert(name);
+                let lname = name.to_ascii_lowercase();
+                if let Some(base) = lname.strip_suffix(":latest") {
+                    set.insert(base.to_string());
+                }
+                set.insert(lname);
             }
         }
     }
@@ -4210,7 +4512,7 @@ fn scan_store(store_root: &Path, installed: &HashSet<String>, entries: &mut Vec<
             } else {
                 None
             };
-            let state = if installed.contains(&name) { "exists" } else { "ready" };
+            let state = if installed.contains(&name.to_ascii_lowercase()) { "exists" } else { "ready" };
             entries.push(ScanEntry {
                 name,
                 kind: "ollama".to_string(),
@@ -4891,9 +5193,29 @@ mod scan_tests {
         let m = base.join("manifests-v2").join("ollama.com").join("library").join("qwen3").join("0.6b");
         std::fs::create_dir_all(m.parent().unwrap()).unwrap();
         std::fs::write(&m, br#"{"config":{"digest":"sha256:abc","size":10},"layers":[]}"#).unwrap();
+        let latest = base.join("manifests-v2").join("ollama.com").join("library").join("qwen3").join("latest");
+        std::fs::write(&latest, br#"{"config":{"digest":"sha256:def","size":10},"layers":[]}"#).unwrap();
         let set = target_installed_names(&base);
         assert!(set.contains("qwen3:0.6b"));
+        // :latest 同时收一份短名，磁盘上的 GGUF 文件名（如 qwen3-8b）靠它对上库里的模型
+        assert!(set.contains("qwen3"));
+
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+
+    #[test]
+    fn visible_caps_only_lists_supported() {
+        let empty = BTreeMap::new();
+        assert_eq!(visible_cap_indices([false, false, false], &empty), Vec::<usize>::new());
+        assert_eq!(visible_cap_indices([true, false, true], &empty), vec![0, 2]);
+        let mut ov = BTreeMap::new();
+        ov.insert("tools".to_string(), true);
+        assert_eq!(visible_cap_indices([true, false, false], &ov), vec![0, 1]);
     }
 }
 
