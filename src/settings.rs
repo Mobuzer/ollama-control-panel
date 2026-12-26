@@ -13,6 +13,9 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
+    /// 配置文件 schema 版本。0 = 1.1.0 及更早（没有这个字段），2 = 1.2.0 起。
+    #[serde(default)]
+    pub schema_version: u32,
     #[serde(default)]
     pub en: bool,
     #[serde(default = "default_host")]
@@ -25,6 +28,15 @@ pub struct Settings {
     pub start_desktop_window: bool,
     #[serde(default)]
     pub autostart: bool,
+    /// 打开面板时自动在后台启动 Ollama（默认开）
+    #[serde(default = "default_true")]
+    pub auto_start_open: bool,
+    /// 关闭面板时一并关闭 Ollama 服务（默认关）
+    #[serde(default)]
+    pub stop_engine_on_close: bool,
+    /// 引擎详细日志：给 Ollama 进程加 OLLAMA_DEBUG=1（默认关）
+    #[serde(default)]
+    pub debug_log: bool,
     #[serde(default)]
     pub lan: bool,
     #[serde(default)]
@@ -45,15 +57,25 @@ fn default_host() -> String {
     "http://127.0.0.1:11434".to_string()
 }
 
+fn default_true() -> bool {
+    true
+}
+
+pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            schema_version: SETTINGS_SCHEMA_VERSION,
             en: false,
             host: default_host(),
             ollama_exe: String::new(),
             models_dir: String::new(),
             start_desktop_window: false,
             autostart: false,
+            auto_start_open: true,
+            stop_engine_on_close: false,
+            debug_log: false,
             lan: false,
             download_dir: String::new(),
             env: BTreeMap::new(),
@@ -112,6 +134,10 @@ impl Settings {
         // Always point the service at the effective folder so inherited env vars
         // cannot silently redirect models outside the program folder.
         env.insert("OLLAMA_MODELS".into(), self.effective_models_dir());
+        // 详细日志开关：不覆盖用户在环境变量里自己写的 OLLAMA_DEBUG
+        if self.debug_log && !env.contains_key("OLLAMA_DEBUG") {
+            env.insert("OLLAMA_DEBUG".into(), "1".into());
+        }
         env
     }
 }
@@ -146,18 +172,106 @@ pub fn settings_path() -> PathBuf {
     data_dir().join("settings.json")
 }
 
+/// 把旧版本写下的配置升级到当前 schema。每一步都只做增量、可重复执行。
+pub fn migrate(mut s: Settings) -> Settings {
+    let from = s.schema_version;
+    if from < 2 {
+        // v0 / v1 -> v2：
+        // - host 统一成 http://... 形式（早期手填过裸 host:port）
+        // - 两个 1.1 新增开关在 v0 里缺省，靠 serde default 已经是 true / false，这里无需改动
+        let host = s.host.trim().to_string();
+        if host.is_empty() {
+            s.host = default_host();
+        } else if !host.starts_with("http://") && !host.starts_with("https://") {
+            s.host = format!("http://{host}");
+        } else {
+            s.host = host;
+        }
+        s.schema_version = 2;
+    }
+    if s.schema_version < SETTINGS_SCHEMA_VERSION {
+        s.schema_version = SETTINGS_SCHEMA_VERSION;
+    }
+    s
+}
+
 pub fn load_settings() -> Settings {
     let path = settings_path();
     if let Ok(raw) = fs::read_to_string(&path) {
         let raw = raw.trim_start_matches('\u{feff}');
-        if let Ok(mut s) = serde_json::from_str::<Settings>(raw) {
-            if s.host.trim().is_empty() {
-                s.host = default_host();
+        if let Ok(s) = serde_json::from_str::<Settings>(raw) {
+            let from = s.schema_version;
+            let s = migrate(s);
+            if from < SETTINGS_SCHEMA_VERSION {
+                // 迁移前留一份原始备份，之后保存时再写回新版本号
+                let backup = data_dir().join(format!("settings.v{from}.bak.json"));
+                if !backup.exists() {
+                    let _ = fs::write(&backup, raw);
+                }
+                let _ = save_settings(&s);
+                crate::logging::info(&format!(
+                    "settings migrated v{from} -> v{} (backup: {})",
+                    s.schema_version,
+                    backup.display()
+                ));
             }
             return s;
         }
     }
     Settings::default()
+}
+
+/// 只解析不落盘，用于导入配置时做校验。
+pub fn parse_settings_text(raw: &str) -> Result<Settings, String> {
+    let raw = raw.trim_start_matches('\u{feff}');
+    // 先确认这是本程序的配置，而不是随便一个 JSON（serde default 会把任意 JSON 变成全默认值）
+    let value: serde_json::Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let obj = value
+        .as_object()
+        .ok_or_else(|| "not a settings object".to_string())?;
+    let known = ["host", "models_dir", "en", "schema_version", "ollama_exe", "env"];
+    if !known.iter().any(|k| obj.contains_key(*k)) {
+        return Err("not a settings file".to_string());
+    }
+    let s: Settings = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    Ok(migrate(s))
+}
+
+/// 把当前配置原样导出为 JSON 文件。
+pub fn export_settings(path: &Path) -> Result<(), String> {
+    let mut s = load_settings();
+    s.schema_version = SETTINGS_SCHEMA_VERSION;
+    let json = serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?;
+    fs::write(path, json).map_err(|e| e.to_string())?;
+    crate::logging::info(&format!("settings exported to {}", path.display()));
+    Ok(())
+}
+
+/// 找出环境变量里可能带凭据（key/token/密码、或 URL 里带 user@host）的键名，导出时提醒用户。
+pub fn secret_env_keys(s: &Settings) -> Vec<String> {
+    const NEEDLES: [&str; 6] = ["TOKEN", "KEY", "SECRET", "PASSWORD", "PASSWD", "AUTH"];
+    let mut out: Vec<String> = Vec::new();
+    for (k, v) in &s.env {
+        let ku = k.to_ascii_uppercase();
+        let url_cred = v
+            .split("://")
+            .nth(1)
+            .map(|rest| rest.split('/').next().unwrap_or("").contains('@'))
+            .unwrap_or(false);
+        if NEEDLES.iter().any(|n| ku.contains(n)) || url_cred {
+            out.push(k.clone());
+        }
+    }
+    out.sort();
+    out
+}
+
+/// 从文件读入并校验一份导出的配置（不落盘、不应用）。
+pub fn import_settings_file(path: &Path) -> Result<Settings, String> {
+    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let s = parse_settings_text(&raw)?;
+    crate::logging::info(&format!("settings imported from {}", path.display()));
+    Ok(s)
 }
 
 pub fn save_settings(s: &Settings) -> Result<(), String> {
@@ -166,7 +280,11 @@ pub fn save_settings(s: &Settings) -> Result<(), String> {
         let _ = fs::create_dir_all(parent);
     }
     let tmp = path.with_extension("json.tmp");
-    let json = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    let mut to_write = s.clone();
+    if to_write.schema_version < SETTINGS_SCHEMA_VERSION {
+        to_write.schema_version = SETTINGS_SCHEMA_VERSION;
+    }
+    let json = serde_json::to_string_pretty(&to_write).map_err(|e| e.to_string())?;
     fs::write(&tmp, json).map_err(|e| e.to_string())?;
     fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
     // Keep a plain-text ollama.env for compatibility with the legacy launcher / VBS.
@@ -286,6 +404,7 @@ pub fn process_running(image: &str) -> bool {
 }
 
 pub fn stop_ollama() {
+    crate::logging::info("stop_ollama: taskkill ollama app.exe / ollama.exe");
     for image in ["ollama app.exe", "ollama.exe"] {
         let mut cmd = Command::new("taskkill");
         cmd.args(["/IM", image, "/T", "/F"]);
@@ -318,11 +437,54 @@ pub fn start_ollama(settings: &Settings) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    cmd.spawn().map_err(|e| if settings.en { format!("Failed to start: {e}") } else { format!("启动失败: {e}") })?;
-    Ok(())
+    cmd.stdin(std::process::Stdio::null());
+    // 引擎输出落盘到 data\logs\engine.log（带滚动），日志页直接读它
+    let log_path = crate::logging::engine_log_path();
+    match crate::logging::open_engine_log() {
+        Some(mut f) => {
+            let _ = std::io::Write::write_all(
+                &mut f,
+                format!(
+                    "\n===== [{}] start `{} serve` | host={} | models={} =====\n",
+                    crate::logging::now_text(),
+                    engine.display(),
+                    settings.effective_host(),
+                    models_dir
+                )
+                .as_bytes(),
+            );
+            match f.try_clone() {
+                Ok(f2) => {
+                    cmd.stdout(std::process::Stdio::from(f));
+                    cmd.stderr(std::process::Stdio::from(f2));
+                }
+                Err(_) => {
+                    cmd.stdout(std::process::Stdio::from(f));
+                    cmd.stderr(std::process::Stdio::null());
+                }
+            }
+        }
+        None => {
+            cmd.stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+        }
+    }
+    match cmd.spawn() {
+        Ok(child) => {
+            crate::logging::info(&format!(
+                "start_ollama: spawned `{} serve` pid={} host={} (log: {})",
+                engine.display(),
+                child.id(),
+                settings.effective_host(),
+                log_path.display()
+            ));
+            Ok(())
+        }
+        Err(e) => {
+            crate::logging::error(&format!("start_ollama: spawn failed: {e}"));
+            Err(if settings.en { format!("Failed to start: {e}") } else { format!("启动失败: {e}") })
+        }
+    }
 }
 
 pub fn wait_ollama(base: &str, secs: u64) -> bool {
@@ -337,14 +499,67 @@ pub fn wait_ollama(base: &str, secs: u64) -> bool {
 }
 
 pub fn restart_ollama(settings: &Settings) -> Result<(), String> {
+    crate::logging::info(&format!(
+        "restart_ollama: host={} models={}",
+        settings.effective_host(),
+        settings.effective_models_dir()
+    ));
     stop_ollama();
     start_ollama(settings)?;
     if wait_ollama(&settings.effective_host(), 45) {
+        crate::logging::info("restart_ollama: ready");
         Ok(())
-    } else if settings.en {
-        Err("Ollama did not become ready within 45s".to_string())
     } else {
-        Err("45 秒内没有等到 Ollama 就绪".to_string())
+        crate::logging::error("restart_ollama: not ready within 45s");
+        if settings.en {
+            Err("Ollama did not become ready within 45s".to_string())
+        } else {
+            Err("45 秒内没有等到 Ollama 就绪".to_string())
+        }
+    }
+}
+
+/// 谁在监听这个端口？返回 (进程名, PID)。找不到返回 None。
+pub fn port_owner(port: u16) -> Option<(String, u32)> {
+    let mut cmd = Command::new("netstat");
+    cmd.args(["-ano", "-p", "tcp"]);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let suffix = format!(":{port}");
+    let mut pid: Option<u32> = None;
+    for line in text.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() >= 5
+            && cols[0].eq_ignore_ascii_case("TCP")
+            && cols[1].ends_with(&suffix)
+            && cols[3].eq_ignore_ascii_case("LISTENING")
+        {
+            if let Ok(p) = cols[4].parse::<u32>() {
+                pid = Some(p);
+                break;
+            }
+        }
+    }
+    let pid = pid?;
+    let image = process_image_of_pid(pid).unwrap_or_else(|| "unknown".to_string());
+    Some((image, pid))
+}
+
+pub fn process_image_of_pid(pid: u32) -> Option<String> {
+    let mut cmd = Command::new("tasklist");
+    cmd.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let first = text.lines().find(|l| !l.trim().is_empty())?;
+    let name = first.trim().trim_start_matches('"').split('"').next()?.to_string();
+    if name.is_empty() || name.contains("INFO") {
+        None
+    } else {
+        Some(name)
     }
 }
 
@@ -494,4 +709,101 @@ pub fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn port_roundtrip() {
+        let mut s = Settings::default();
+        assert_eq!(s.port(), 11434);
+        s.set_port(11500);
+        assert_eq!(s.port(), 11500);
+        assert_eq!(s.effective_host(), "http://127.0.0.1:11500");
+    }
+
+    #[test]
+    fn ipv4_network_masks_host_bits() {
+        assert_eq!(ipv4_network("192.168.1.77", 24), "192.168.1.0/24");
+        assert_eq!(ipv4_network("10.1.2.3", 8), "10.0.0.0/8");
+        assert_eq!(ipv4_network("bad", 24), "bad/24");
+    }
+
+    #[test]
+    fn migrate_v0_settings() {
+        let raw = r#"{"en":true,"host":"127.0.0.1:11434"}"#;
+        let s = parse_settings_text(raw).expect("should parse");
+        assert_eq!(s.schema_version, SETTINGS_SCHEMA_VERSION);
+        assert_eq!(s.host, "http://127.0.0.1:11434");
+        assert!(s.auto_start_open, "auto_start_open must default to true");
+        assert!(!s.stop_engine_on_close);
+        assert!(s.en);
+    }
+
+    #[test]
+    fn migrate_keeps_existing_host() {
+        let raw = r#"{"schema_version":2,"host":"http://127.0.0.1:12000","auto_start_open":false}"#;
+        let s = parse_settings_text(raw).unwrap();
+        assert_eq!(s.host, "http://127.0.0.1:12000");
+        assert!(!s.auto_start_open);
+        assert_eq!(s.port(), 12000);
+    }
+
+    #[test]
+    fn import_rejects_unrelated_json() {
+        assert!(parse_settings_text(r#"{"hello":"world"}"#).is_err());
+        assert!(parse_settings_text("[1,2,3]").is_err());
+        assert!(parse_settings_text("not json").is_err());
+    }
+
+    #[test]
+    fn service_env_pins_models_dir_and_host() {
+        let mut s = Settings::default();
+        s.lan = false;
+        s.env.insert("OLLAMA_DEBUG".into(), "1".into());
+        let env = s.service_env();
+        assert_eq!(env.get("OLLAMA_HOST").map(String::as_str), Some("127.0.0.1:11434"));
+        assert!(env.contains_key("OLLAMA_MODELS"));
+        assert_eq!(env.get("OLLAMA_DEBUG").map(String::as_str), Some("1"));
+        s.lan = true;
+        let env = s.service_env();
+        assert_eq!(env.get("OLLAMA_HOST").map(String::as_str), Some("0.0.0.0:11434"));
+        assert_eq!(env.get("OLLAMA_ORIGINS").map(String::as_str), Some("*"));
+    }
+
+    #[test]
+    fn settings_json_roundtrip_has_schema_version() {
+        let s = Settings::default();
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"schema_version\""));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.schema_version, SETTINGS_SCHEMA_VERSION);
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn flags_credential_like_env_only() {
+        let mut s = Settings::default();
+        s.env.insert("HTTP_PROXY".into(), "http://user:pass@127.0.0.1:7890".into());
+        s.env.insert("HF_TOKEN".into(), "hf_xxx".into());
+        s.env.insert("OLLAMA_HOST".into(), "127.0.0.1:11434".into());
+        s.env.insert("MY_KEY".into(), "abc".into());
+        let keys = secret_env_keys(&s);
+        assert!(keys.contains(&"HTTP_PROXY".to_string()));
+        assert!(keys.contains(&"HF_TOKEN".to_string()));
+        assert!(keys.contains(&"MY_KEY".to_string()));
+        assert!(!keys.contains(&"OLLAMA_HOST".to_string()));
+    }
+
+    #[test]
+    fn plain_env_reports_nothing() {
+        let mut s = Settings::default();
+        s.env.insert("OLLAMA_HOST".into(), "127.0.0.1:11434".into());
+        assert!(secret_env_keys(&s).is_empty());
+    }
 }
