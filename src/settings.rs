@@ -60,6 +60,24 @@ pub struct Settings {
     /// 模型列表自定义排序（模型名，从前到后）
     #[serde(default)]
     pub model_order: Vec<String>,
+    /// 模型列表排序模式：0 默认 / 1 名称 / 2 大小 / 3 修改时间 / 4 已加载优先 / 5 自定义
+    #[serde(default)]
+    pub model_sort: i32,
+    /// 开机自启时直接最小化到托盘，不弹出面板窗口
+    #[serde(default)]
+    pub autostart_minimized: bool,
+    /// 是否已经看过首次启动引导
+    #[serde(default)]
+    pub onboarded: bool,
+    /// 上次关闭时的窗口位置与大小（物理像素，0 表示未记录）
+    #[serde(default)]
+    pub win_x: i32,
+    #[serde(default)]
+    pub win_y: i32,
+    #[serde(default)]
+    pub win_w: i32,
+    #[serde(default)]
+    pub win_h: i32,
 }
 
 fn default_host() -> String {
@@ -95,6 +113,13 @@ impl Default for Settings {
             last_model: String::new(),
             chat_model: String::new(),
             model_order: Vec::new(),
+            model_sort: 0,
+            autostart_minimized: false,
+            onboarded: false,
+            win_x: 0,
+            win_y: 0,
+            win_w: 0,
+            win_h: 0,
         }
     }
 }
@@ -661,10 +686,12 @@ pub fn set_autostart(settings: &Settings) -> Result<(), String> {
         return Ok(());
     }
     let panel = std::env::current_exe().map_err(|e| e.to_string())?;
+    let args = autostart_args(settings.autostart_minimized);
     let ps = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.Arguments='';$s.WorkingDirectory='{}';$s.WindowStyle=1;$s.Description='Ollama Control Panel';$s.Save()",
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.Arguments='{}';$s.WorkingDirectory='{}';$s.WindowStyle=1;$s.Description='Ollama Control Panel';$s.Save()",
         ps_escape(&lnk.to_string_lossy()),
         ps_escape(&panel.to_string_lossy()),
+        ps_escape(args),
         ps_escape(&panel.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default())
     );
     let mut cmd = Command::new("powershell");
@@ -677,6 +704,11 @@ pub fn set_autostart(settings: &Settings) -> Result<(), String> {
     } else {
         Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
     }
+}
+
+/// 开机自启快捷方式的启动参数：选了「启动时最小化到托盘」就带上 --minimized。
+pub fn autostart_args(minimized: bool) -> &'static str {
+    if minimized { "--minimized" } else { "" }
 }
 
 fn ps_escape(s: &str) -> String {

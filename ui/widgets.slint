@@ -1,0 +1,491 @@
+import { ScrollView } from "std-widgets.slint";
+
+// 调色板：浅色 / 深色两套，界面颜色都从这里取；dark 由标题栏的深/浅色按钮或主程序设置。
+export global Palette {
+    in-out property <bool> dark: false;
+    out property <color> bg: dark ? #10141B : #F4F6F9;
+    out property <color> surface: dark ? #171C25 : #FFFFFF;
+    out property <color> surfaceAlt: dark ? #232B39 : #E9ECF1;
+    out property <color> border: dark ? #2C3543 : #E3E7EE;
+    out property <color> borderStrong: dark ? #3F4A5C : #C9D0DC;
+    out property <color> text: dark ? #E7EBF2 : #151A23;
+    out property <color> textSub: dark ? #BFC8D6 : #3A4353;
+    out property <color> muted: dark ? #8B95A6 : #6F7888;
+    out property <color> faint: dark ? #6E7889 : #98A1B0;
+    out property <color> ink: dark ? #2B3648 : #232A37;
+    out property <color> onInk: #FFFFFF;
+    out property <color> accent: dark ? #5B8DFF : #3C6DDF;
+    out property <color> accentSoft: dark ? #1E2D4A : #E8EEFB;
+    out property <color> violet: dark ? #9C86FF : #7A5AF8;
+    out property <color> ok: dark ? #46C68C : #1F7B4E;
+    out property <color> okSoft: dark ? #16301F : #E8F7EF;
+    out property <color> warn: dark ? #E3A64C : #A66A16;
+    out property <color> warnSoft: dark ? #33280F : #FFF9E8;
+    out property <color> danger: dark ? #F26870 : #B83842;
+    out property <color> dangerSoft: dark ? #3A1C21 : #FBE3E6;
+    out property <color> selection: dark ? #35528A : #37506F;
+}
+
+export struct ModelRow {
+    name: string,
+    meta: string,
+    size-text: string,
+    running: bool,
+    selected: bool,
+    checked: bool,
+}
+
+export struct RunRow {
+    name: string,
+    detail: string,
+}
+
+export struct InfoRow {
+    k: string,
+    v: string,
+}
+
+export struct CapRow {
+    name: string,
+    on: bool,
+    idx: int,
+}
+
+export struct ParamRow {
+    key: string,
+    label-zh: string,
+    label-en: string,
+    value: string,
+    original: string,
+    desc-zh: string,
+    desc-en: string,
+    changed: bool,
+    reload: bool,
+}
+
+export struct RecTier {
+    key: string,
+    name-zh: string,
+    name-en: string,
+    detail-zh: string,
+    detail-en: string,
+    blocked: bool,
+}
+
+export struct ScanRow {
+    idx: int,
+    name: string,
+    meta: string,
+    source: string,
+    action: string,
+    can-import: bool,
+    busy: bool,
+    done: bool,
+    failed: bool,
+}
+
+export struct ChatMsg {
+    role: string,
+    content: string,
+    chars: int,
+}
+
+export component Btn inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> small: false;
+    in property <bool> danger: false;
+    in property <bool> active: true;
+    in property <bool> ghost: false;
+    in property <bool> flat: false;
+    in property <string> font-family: "Microsoft YaHei UI";
+    callback clicked();
+
+    height: root.small ? 30px : 34px;
+    width: root.flat ? 26px : max(root.small ? 46px : 58px, txt.preferred-width + (root.small ? 22px : 28px));
+    border-radius: 8px;
+    background: root.flat
+        ? (ta.has-hover ? Palette.surface : transparent)
+        : !root.active
+            ? Palette.surface
+            : root.primary
+                ? (ta.has-hover ? Palette.text : Palette.text)
+                : root.danger
+                    ? (ta.has-hover ? Palette.faint : Palette.surface)
+                    : root.ghost
+                        ? (ta.has-hover ? Palette.surface : transparent)
+                        : (ta.has-hover ? Palette.muted : Palette.surface);
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        enabled: root.active;
+        clicked => { if (root.active) { root.clicked(); } }
+    }
+    txt := Text {
+        text: root.label;
+        font-size: root.small ? 12px : 13px;
+        font-weight: root.primary ? 600 : 400;
+        font-family: root.font-family;
+        color: !root.active ? Palette.faint : root.primary ? Palette.onInk : root.danger ? Palette.danger : root.ghost ? Palette.textSub : Palette.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 27px;
+    width: max(40px, txt.preferred-width + 22px);
+    border-radius: 8px;
+    background: root.selected ? Palette.ink : (ta.has-hover ? Palette.surfaceAlt : Palette.surface);
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    txt := Text {
+        text: root.label;
+        font-size: 12px;
+        font-weight: root.selected ? 600 : 400;
+        color: root.selected ? Palette.onInk : Palette.textSub;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component SoftInput inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <length> font-size: 12px;
+    in property <string> font-family: "Microsoft YaHei UI";
+    callback edited(text: string);
+
+    height: 32px;
+    background: Palette.bg;
+    border-width: 1px;
+    border-color: Palette.border;
+    border-radius: 8px;
+    clip: true;
+
+    input := TextInput {
+        x: 11px;
+        width: max(1px, parent.width - 22px);
+        height: parent.height;
+        single-line: true;
+        vertical-alignment: center;
+        font-size: root.font-size;
+        font-family: root.font-family;
+        color: Palette.text;
+        selection-background-color: Palette.selection;
+        selection-foreground-color: #FFFFFF;
+        edited => { root.edited(self.text); }
+    }
+    if root.text == "" : Text {
+        x: 11px;
+        width: max(1px, parent.width - 22px);
+        height: parent.height;
+        text: root.placeholder-text;
+        font-size: root.font-size;
+        font-family: root.font-family;
+        color: Palette.muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component SoftArea inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <bool> read-only: false;
+    in property <bool> flat: false;
+    in property <length> font-size: 12px;
+    in property <string> font-family: "Microsoft YaHei UI";
+
+    background: root.flat ? transparent : Palette.surface;
+    border-width: root.flat ? 0px : 1px;
+    border-color: Palette.border;
+    border-radius: root.flat ? 0px : 10px;
+    clip: true;
+
+    input := TextInput {
+        x: root.flat ? 4px : 11px;
+        y: root.flat ? 3px : 8px;
+        width: max(1px, root.width - (root.flat ? 8px : 22px));
+        height: max(1px, root.height - (root.flat ? 6px : 16px));
+        single-line: false;
+        wrap: TextWrap.word-wrap;
+        read-only: root.read-only;
+        font-size: root.font-size;
+        font-family: root.font-family;
+        color: Palette.text;
+        selection-background-color: Palette.selection;
+        selection-foreground-color: #FFFFFF;
+        accessible-role: none;
+    }
+    if root.text == "" && root.placeholder-text != "" : Text {
+        x: root.flat ? 5px : 11px;
+        y: root.flat ? 3px : 8px;
+        width: max(1px, root.width - (root.flat ? 10px : 22px));
+        text: root.placeholder-text;
+        font-size: root.font-size;
+        font-family: root.font-family;
+        color: Palette.muted;
+        wrap: TextWrap.word-wrap;
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 38px;
+    border-radius: 10px;
+    background: root.active ? Palette.surface : (ta.has-hover ? Palette.bg : transparent);
+    border-width: root.active ? 1px : 0px;
+    border-color: Palette.border;
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if root.active : Rectangle {
+        x: 0px;
+        y: 11px;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: Palette.ink;
+    }
+    Text {
+        x: 17px;
+        width: parent.width - 26px;
+        height: parent.height;
+        text: root.label;
+        font-size: 13px;
+        font-weight: root.active ? 600 : 400;
+        color: root.active ? Palette.text : Palette.textSub;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component PillSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    width: 42px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.checked ? Palette.ink : Palette.muted;
+
+    Rectangle {
+        x: root.checked ? parent.width - 19px : 3px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Palette.surface;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #26000000;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+    }
+}
+
+export component ThinBar inherits Rectangle {
+    in property <float> ratio: 0.0;
+
+    height: 4px;
+    border-radius: 2px;
+    background: Palette.accentSoft;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: parent.height;
+        border-radius: 2px;
+        width: max(0px, parent.width * clamp(root.ratio, 0.0, 1.0));
+        background: root.ratio >= 0.85 ? Palette.warn : Palette.muted;
+    }
+}
+
+export component WinCtl inherits Rectangle {
+    in property <int> kind: 0; // 0 minimize, 1 maximize/restore, 2 close
+    in property <bool> maximized: false;
+    callback clicked();
+
+    width: 36px;
+    height: 30px;
+    border-radius: 8px;
+    background: ta.has-hover ? (root.kind == 2 ? Palette.danger : Palette.muted) : transparent;
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if root.kind == 0 : Rectangle {
+        x: (parent.width - 10px) / 2;
+        y: (parent.height - 1.5px) / 2;
+        width: 10px;
+        height: 1.5px;
+        border-radius: 0.75px;
+        background: Palette.ink;
+    }
+    if root.kind == 1 && !root.maximized : Rectangle {
+        x: (parent.width - 10px) / 2;
+        y: (parent.height - 10px) / 2;
+        width: 10px;
+        height: 10px;
+        border-width: 1.3px;
+        border-color: Palette.borderStrong;
+        border-radius: 2px;
+        background: transparent;
+    }
+    if root.kind == 1 && root.maximized : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        Rectangle {
+            x: (parent.width - 8px) / 2 + 2px;
+            y: (parent.height - 8px) / 2 - 2px;
+            width: 8px;
+            height: 8px;
+            border-width: 1.2px;
+            border-color: Palette.borderStrong;
+            border-radius: 1.5px;
+            background: transparent;
+        }
+        Rectangle {
+            x: (parent.width - 8px) / 2 - 2px;
+            y: (parent.height - 8px) / 2 + 1px;
+            width: 9px;
+            height: 9px;
+            border-width: 1.2px;
+            border-color: Palette.borderStrong;
+            border-radius: 1.5px;
+            background: Palette.bg;
+        }
+    }
+    if root.kind == 2 : Text {
+        text: "✕";
+        font-size: 11px;
+        font-family: "Segoe UI Symbol";
+        font-weight: 700;
+        color: ta.has-hover ? Palette.onInk : Palette.textSub;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component StatusPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> positive: false;
+
+    height: 24px;
+    width: max(52px, txt.preferred-width + 22px);
+    border-radius: 12px;
+    background: root.positive ? Palette.bg : Palette.surface;
+
+    txt := Text {
+        text: root.label;
+        font-size: 11px;
+        font-weight: 600;
+        color: root.positive ? Palette.ok : Palette.textSub;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component SectionHead inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.text;
+    vertical-alignment: center;
+}
+
+export component HintText inherits Text {
+    font-size: 11px;
+    color: Palette.muted;
+    wrap: TextWrap.word-wrap;
+    vertical-alignment: center;
+}
+
+export component KvRow inherits HorizontalLayout {
+    in property <string> k;
+    in property <string> v;
+    height: 27px;
+    spacing: 12px;
+    cross-axis-alignment: center;
+
+    Text {
+        width: 150px;
+        text: root.k;
+        font-size: 12px;
+        color: Palette.muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        text: root.v;
+        font-size: 12px;
+        color: Palette.text;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        wrap: TextWrap.word-wrap;
+        overflow: elide;
+    }
+}
+
+export component FieldLabel inherits Text {
+    width: 124px;
+    font-size: 12px;
+    color: Palette.textSub;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component CardBox inherits Rectangle {
+    background: Palette.surface;
+    border-width: 1px;
+    border-color: Palette.border;
+    border-radius: 14px;
+}
+
+export component InfoCard inherits Rectangle {
+    background: Palette.surface;
+    border-width: 1px;
+    border-color: Palette.border;
+    border-radius: 12px;
+}
+
+export component Spark inherits Rectangle {
+    in property <[float]> vals;
+    in property <color> tint: Palette.accent;
+    background: transparent;
+    HorizontalLayout {
+        x: 0px; y: 0px;
+        width: parent.width;
+        height: parent.height;
+        alignment: end;
+        spacing: 1px;
+        for v in vals : Rectangle {
+            horizontal-stretch: 1;
+            height: max(2px, parent.height * clamp(v, 0.0, 1.0));
+            background: tint;
+            border-radius: 1px;
+        }
+    }
+}

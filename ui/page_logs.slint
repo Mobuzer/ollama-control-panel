@@ -1,0 +1,106 @@
+//! PageLogs — 从 app.slint 拆出的页面组件。
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Btn, Chip, SoftInput, SoftArea, NavItem, PillSwitch, ThinBar, WinCtl, StatusPill, SectionHead, HintText, KvRow, FieldLabel, CardBox, InfoCard, Spark, ModelRow, RunRow, InfoRow, CapRow, ParamRow, RecTier, ScanRow, ChatMsg } from "widgets.slint";
+
+export component PageLogs inherits Rectangle {
+    in-out property <bool> debug-log: false;
+    in-out property <bool> en: false;
+    in-out property <string> log-meta: "";
+    in-out property <string> log-text: "";
+    callback logs-export();
+    callback logs-open-dir();
+    callback logs-refresh();
+    callback settings-debug-log-toggle(bool);
+
+    width: 100%;
+    height: 100%;
+                background: Palette.surface;
+
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 76px;
+                        background: Palette.surface;
+                        HorizontalLayout {
+                            padding-left: 28px;
+                            padding-right: 24px;
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                alignment: center;
+                                Text { text: root.en ? "Logs" : "日志"; font-size: 24px; font-weight: 700; color: Palette.text; }
+                                Text { text: root.log-meta; font-size: 11px; font-family: "Consolas"; color: Palette.muted; overflow: elide; }
+                            }
+                            Btn { label: root.en ? "Refresh" : "刷新"; small: true; clicked => { root.logs-refresh(); } }
+                            Btn { label: root.en ? "Export" : "导出"; small: true; clicked => { root.logs-export(); } }
+                            Btn { label: root.en ? "Open folder" : "打开目录"; small: true; clicked => { root.logs-open-dir(); } }
+                        }
+                    }
+                    // detailed engine log toggle
+                    Rectangle {
+                        height: 56px;
+                        background: Palette.surface;
+                        HorizontalLayout {
+                            padding-left: 28px;
+                            padding-right: 24px;
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text { text: root.en ? "Detailed engine log (OLLAMA_DEBUG=1)" : "引擎详细日志（OLLAMA_DEBUG=1）"; font-size: 12px; color: Palette.text; }
+                                Text { text: root.en ? "Writes verbose Ollama output to data\\logs\\engine.log and restarts Ollama automatically." : "把更详细的 Ollama 输出写进 data\\logs\\engine.log，改完会自动重启 Ollama。"; font-size: 11px; color: Palette.muted; overflow: elide; }
+                            }
+                            PillSwitch { checked <=> root.debug-log; toggled(v) => { root.settings-debug-log-toggle(v); } }
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: transparent;
+                        Rectangle {
+                            x: 28px;
+                            y: 2px;
+                            width: parent.width - 56px;
+                            height: parent.height - 26px;
+                            background: Palette.ink;
+                            border-width: 1px;
+                            border-color: Palette.borderStrong;
+                            border-radius: 12px;
+                            clip: true;
+
+                            log-sv := ScrollView {
+                                x: 1px;
+                                y: 1px;
+                                width: parent.width - 2px;
+                                height: parent.height - 2px;
+                                content-width: self.visible-width;
+                                content-height: max(self.visible-height, log-input.preferred-height + 24px);
+                                log-input := TextInput {
+                                    x: 14px;
+                                    y: 12px;
+                                    width: max(1px, log-sv.visible-width - 28px);
+                                    single-line: false;
+                                    wrap: TextWrap.word-wrap;
+                                    read-only: true;
+                                    text: root.log-text;
+                                    font-size: 12px;
+                                    font-family: "Consolas";
+                                    color: Palette.muted;
+                                    selection-background-color: Palette.selection;
+                                    selection-foreground-color: #FFFFFF;
+                                    accessible-role: none;
+                                }
+                            }
+                            if root.log-text == "" : Text {
+                                text: root.en ? "No log output yet." : "暂无日志输出";
+                                font-size: 12px;
+                                color: Palette.muted;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+}

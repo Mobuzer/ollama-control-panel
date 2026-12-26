@@ -286,12 +286,12 @@ pub fn read_logs(en: bool, verbose: bool) -> (String, String) {
     if hidden_gin > 0 {
         if en {
             out.push_str(&format!(
-                "… {} Ollama request access-log lines ([GIN]) hidden; enable \"Detailed engine log\" in Settings to show them.\n",
+                "… {} Ollama request access-log lines ([GIN]) hidden; enable \"Detailed engine log\" on the Logs page to show them.\n",
                 hidden_gin
             ));
         } else {
             out.push_str(&format!(
-                "… 已折叠 {} 行 Ollama 请求访问日志（[GIN]）；在「全局设置 → 缓存与加速」打开「引擎详细日志」后显示。\n",
+                "… 已折叠 {} 行 Ollama 请求访问日志（[GIN]）；在「日志」页打开「引擎详细日志」后显示。\n",
                 hidden_gin
             ));
         }

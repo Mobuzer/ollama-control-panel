@@ -1,0 +1,554 @@
+//! PageModels — 从 app.slint 拆出的页面组件。
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Btn, Chip, SoftInput, SoftArea, NavItem, PillSwitch, ThinBar, WinCtl, StatusPill, SectionHead, HintText, KvRow, FieldLabel, CardBox, InfoCard, Spark, ModelRow, RunRow, InfoRow, CapRow, ParamRow, RecTier, ScanRow, ChatMsg } from "widgets.slint";
+
+export component PageModels inherits Rectangle {
+    in-out property <bool> batch-mode: false;
+    in-out property <[CapRow]> caps: [];
+    in-out property <int> checked-count: 0;
+    in-out property <bool> custom-sort: false;
+    in-out property <bool> en: false;
+    in-out property <string> model-count: "";
+    in-out property <[ModelRow]> models: [];
+    in-out property <[ParamRow]> params: [];
+    in-out property <int> params-changed: 0;
+    in-out property <[RunRow]> running: [];
+    in-out property <string> search-text: "";
+    in-out property <[InfoRow]> sel-info: [];
+    in-out property <bool> selected-busy: false;
+    in-out property <bool> selected-loaded: false;
+    in-out property <string> selected-name: "";
+    in-out property <bool> show-param-desc: true;
+    in-out property <string> sort-label: "默认";
+    callback batch-delete();
+    callback batch-toggle();
+    callback batch-unload();
+    callback cap-toggle(int);
+    callback model-check(int);
+    callback model-load();
+    callback model-move(int, int);
+    callback model-unload();
+    callback open-copy();
+    callback open-delete();
+    callback open-import();
+    callback open-pull();
+    callback open-recommend();
+    callback open-rename();
+    callback open-scan-import();
+    callback param-desc-toggle(bool);
+    callback param-edit(string, string);
+    callback param-revert(string);
+    callback params-revert-all();
+    callback refresh-all();
+    callback running-unload(string);
+    callback search-edited();
+    callback select-model(int);
+    callback set-tab(int);
+    callback settings-open-dir();
+    callback sort-toggle();
+
+    width: 100%;
+    height: 100%;
+                background: Palette.surface;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    // page header
+                    Rectangle {
+                        height: 76px;
+                        background: Palette.surface;
+                        HorizontalLayout {
+                            padding-left: 28px;
+                            padding-right: 22px;
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                alignment: center;
+                                Text {
+                                    text: root.en ? "Models" : "模型库";
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    color: Palette.text;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.en ? "Load, organize and tune your local models." : "管理本地模型，载入、整理与逐项调参。";
+                                    font-size: 11px;
+                                    color: Palette.muted;
+                                    overflow: elide;
+                                }
+                            }
+                            Btn { label: root.en ? "Refresh" : "刷新"; small: true; ghost: true; clicked => { root.refresh-all(); } }
+                            Btn { label: root.en ? "Scan disk" : "扫描导入"; small: true; clicked => { root.open-scan-import(); } }
+                            Btn { label: root.en ? "Import GGUF" : "导入 GGUF"; small: true; clicked => { root.open-import(); } }
+                            Btn { label: root.en ? "Download model" : "下载模型"; small: true; primary: true; clicked => { root.open-pull(); } }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 0px;
+
+                        // model list column
+                        Rectangle {
+                            width: 292px;
+                            background: Palette.surface;
+
+                            Rectangle {
+                                x: parent.width - 1px;
+                                y: 0px;
+                                width: 1px;
+                                height: parent.height;
+                                background: Palette.bg;
+                            }
+
+                            VerticalLayout {
+                                spacing: 0px;
+
+                                // search + sort
+                                Rectangle {
+                                    height: 54px;
+                                    background: transparent;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 10px;
+                                        spacing: 6px;
+                                        cross-axis-alignment: center;
+                                        SoftInput {
+                                            horizontal-stretch: 1;
+                                            text <=> root.search-text;
+                                            placeholder-text: root.en ? "Search models" : "搜索模型";
+                                            font-size: 12px;
+                                            edited => { root.search-edited(); }
+                                        }
+                                        Btn { label: root.sort-label; small: true; clicked => { root.sort-toggle(); } }
+                                        Btn { label: root.batch-mode ? (root.en ? "Done" : "完成") : (root.en ? "Batch" : "批量"); small: true; ghost: !root.batch-mode; clicked => { root.batch-toggle(); } }
+                                    }
+                                }
+
+                                // running models
+                                if root.running.length > 0 : Rectangle {
+                                    height: min(36px + root.running.length * 38px, 156px);
+                                    background: Palette.bg;
+
+                                    VerticalLayout {
+                                        padding-top: 7px;
+                                        padding-left: 12px;
+                                        padding-right: 10px;
+                                        padding-bottom: 6px;
+                                        spacing: 4px;
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            cross-axis-alignment: center;
+                                            Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Palette.ok; }
+                                            Text {
+                                                text: (root.en ? "Running · " : "运行中 · ") + root.running.length;
+                                                font-size: 10px;
+                                                font-weight: 600;
+                                                color: Palette.textSub;
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
+                                        ScrollView {
+                                            height: parent.height - 20px;
+                                            horizontal-stretch: 1;
+                                            VerticalLayout {
+                                                width: parent.width;
+                                                spacing: 4px;
+                                                for r in root.running : HorizontalLayout {
+                                                    height: 34px;
+                                                    spacing: 6px;
+                                                    cross-axis-alignment: center;
+                                                    VerticalLayout {
+                                                        horizontal-stretch: 1;
+                                                        spacing: 0px;
+                                                        alignment: center;
+                                                        Text { text: r.name; font-size: 11px; font-weight: 600; color: Palette.text; overflow: elide; }
+                                                        Text { text: r.detail; font-size: 10px; color: Palette.muted; overflow: elide; }
+                                                    }
+                                                    Btn { label: root.en ? "Unload" : "卸下"; small: true; ghost: true; clicked => { root.running-unload(r.name); } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // list caption
+                                Rectangle {
+                                    height: 36px;
+                                    background: transparent;
+                                    HorizontalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 14px;
+                                        spacing: 6px;
+                                        cross-axis-alignment: center;
+                                        Text {
+                                            text: root.en ? "Local models" : "本地模型";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Palette.muted;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.batch-mode : Btn { label: (root.en ? "Unload " : "卸下 ") + root.checked-count; small: true; ghost: true; clicked => { root.batch-unload(); } }
+                                        if root.batch-mode : Btn { label: (root.en ? "Delete " : "删除 ") + root.checked-count; small: true; ghost: true; clicked => { root.batch-delete(); } }
+                                        Text {
+                                            text: root.model-count;
+                                            font-size: 10px;
+                                            color: Palette.muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                // model rows
+                                ScrollView {
+                                    vertical-stretch: 1;
+                                    width: parent.width;
+                                    VerticalLayout {
+                                        width: parent.width;
+                                        spacing: 0px;
+                                        for m[index] in root.models : Rectangle {
+                                            height: 64px;
+                                            background: transparent;
+                                            Rectangle {
+                                                x: 8px;
+                                                y: 3px;
+                                                width: parent.width - 16px;
+                                                height: 58px;
+                                                border-radius: 11px;
+                                                background: m.selected ? Palette.surface : transparent;
+                                                border-width: m.selected ? 1px : 0px;
+                                                border-color: Palette.border;
+
+                                                if root.batch-mode : Rectangle {
+                                                    x: 12px;
+                                                    y: (parent.height - 16px) / 2;
+                                                    width: 16px;
+                                                    height: 16px;
+                                                    border-radius: 5px;
+                                                    background: m.checked ? Palette.accent : transparent;
+                                                    border-width: 1.5px;
+                                                    border-color: m.checked ? Palette.accent : Palette.faint;
+                                                    Text {
+                                                        text: "✓";
+                                                        color: Palette.onInk;
+                                                        font-size: 10px;
+                                                        font-weight: 700;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                                if !root.batch-mode : Rectangle {
+                                                    x: 13px;
+                                                    y: (parent.height - 6px) / 2;
+                                                    width: 6px;
+                                                    height: 6px;
+                                                    border-radius: 3px;
+                                                    background: m.running ? Palette.ok : transparent;
+                                                }
+                                                VerticalLayout {
+                                                    x: root.batch-mode ? 38px : 26px;
+                                                    y: 0px;
+                                                    width: parent.width - (root.batch-mode ? 52px : 40px) - (root.custom-sort ? 30px : 0px);
+                                                    height: parent.height;
+                                                    spacing: 2px;
+                                                    alignment: center;
+                                                    Text {
+                                                        text: m.name;
+                                                        font-size: 12px;
+                                                        font-weight: 600;
+                                                        color: Palette.text;
+                                                        overflow: elide;
+                                                    }
+                                                    Text {
+                                                        text: m.meta + " · " + m.size-text;
+                                                        font-size: 10px;
+                                                        color: Palette.muted;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                            }
+                                            if root.custom-sort : Rectangle {
+                                                x: parent.width - 36px;
+                                                y: 5px;
+                                                width: 26px;
+                                                height: 48px;
+                                                background: transparent;
+                                                Rectangle {
+                                                    x: 0px; y: 0px; width: 26px; height: 22px; border-radius: 6px; background: Palette.bg;
+                                                    Text { text: "▲"; font-size: 8px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { root.model-move(index, -1); } }
+                                                }
+                                                Rectangle {
+                                                    x: 0px; y: 24px; width: 26px; height: 22px; border-radius: 6px; background: Palette.bg;
+                                                    Text { text: "▼"; font-size: 8px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { root.model-move(index, 1); } }
+                                                }
+                                            }
+                                            TouchArea { mouse-cursor: pointer; clicked => { if (root.batch-mode) { root.model-check(index); } else { root.select-model(index); } } }
+                                        }
+                                        if root.models.length == 0 : VerticalLayout {
+                                            padding: 18px;
+                                            spacing: 4px;
+                                            Text {
+                                                text: root.en ? "No models found" : "没有找到模型";
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                color: Palette.textSub;
+                                            }
+                                            Text {
+                                                text: root.en ? "Download one or import a GGUF file." : "下载一个模型，或导入 GGUF 文件。";
+                                                font-size: 11px;
+                                                color: Palette.muted;
+                                                wrap: TextWrap.word-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // model detail pane
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: Palette.surface;
+
+                            if root.selected-name == "" : VerticalLayout {
+                                alignment: center;
+                                spacing: 7px;
+                                padding: 30px;
+                                Text {
+                                    text: root.en ? "Select a model" : "选择一个模型";
+                                    font-size: 18px;
+                                    font-weight: 600;
+                                    color: Palette.textSub;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    text: root.en ? "Load, copy, rename, delete and tune parameters, or jump into chat." : "从左侧选择模型，载入、复制、改名、删除、调参或直接对话。";
+                                    font-size: 12px;
+                                    color: Palette.muted;
+                                    horizontal-alignment: center;
+                                    wrap: TextWrap.word-wrap;
+                                }
+                            }
+
+                            if root.selected-name != "" : ScrollView {
+                                width: parent.width;
+                                height: parent.height;
+                                VerticalLayout {
+                                    width: parent.width;
+                                    padding-left: 26px;
+                                    padding-right: 26px;
+                                    padding-top: 18px;
+                                    padding-bottom: 30px;
+                                    spacing: 14px;
+
+                                    // title + state
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        cross-axis-alignment: center;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 4px;
+                                            alignment: center;
+                                            Text {
+                                                text: root.selected-name;
+                                                font-size: 22px;
+                                                font-weight: 700;
+                                                color: Palette.text;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: root.en ? "Per-model controls and request parameters" : "单模型控制与请求参数";
+                                                font-size: 11px;
+                                                color: Palette.muted;
+                                            }
+                                        }
+                                        StatusPill {
+                                            label: root.selected-loaded ? (root.en ? "Loaded" : "已载入") : (root.en ? "Not loaded" : "未载入");
+                                            positive: root.selected-loaded;
+                                        }
+                                    }
+
+                                    // actions
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        if !root.selected-loaded : Btn { label: root.en ? "Load" : "载入"; primary: true; small: true; active: !root.selected-busy; clicked => { root.model-load(); } }
+                                        if root.selected-loaded : Btn { label: root.en ? "Unload" : "卸下"; small: true; active: !root.selected-busy; clicked => { root.model-unload(); } }
+                                        Btn { label: root.en ? "Copy" : "复制"; small: true; active: !root.selected-busy; clicked => { root.open-copy(); } }
+                                        Btn { label: root.en ? "Rename" : "改名"; small: true; active: !root.selected-busy; clicked => { root.open-rename(); } }
+                                        Btn { label: root.en ? "Delete" : "删除"; small: true; danger: true; active: !root.selected-busy; clicked => { root.open-delete(); } }
+                                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                                        Btn { label: root.en ? "Parameter recommendation" : "参数推荐"; small: true; active: !root.selected-busy; clicked => { root.open-recommend(); } }
+                                    }
+
+                                    // info card
+                                    InfoCard {
+                                        height: info-box.preferred-height + 24px;
+                                        info-box := VerticalLayout {
+                                            padding-left: 16px;
+                                            padding-right: 16px;
+                                            padding-top: 12px;
+                                            padding-bottom: 12px;
+                                            spacing: 1px;
+                                            for row in root.sel-info : KvRow { k: row.k; v: row.v; }
+                                        }
+                                    }
+
+                                    // capabilities
+                                    VerticalLayout {
+                                        spacing: 7px;
+                                        SectionHead { text: root.en ? "Capabilities" : "能力标记"; }
+                                        HintText { text: root.en ? "Defaults come from Ollama; manual changes are remembered per model." : "默认按 Ollama 自报，手动切换后会记住；只保留开 / 关两态。"; }
+                                        if root.caps.length == 0 : HintText { text: root.en ? "Ollama doesn't report any extra capability for this model (text chat only)." : "Ollama 没有报告这个模型的额外能力（纯文本对话）。"; }
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            cross-axis-alignment: start;
+                                            for c in root.caps : Rectangle {
+                                                width: 170px;
+                                                height: 76px;
+                                                border-radius: 12px;
+                                                background: Palette.surface;
+                                                border-width: 1px;
+                                                border-color: Palette.border;
+                                                VerticalLayout {
+                                                    padding-left: 11px;
+                                                    padding-right: 11px;
+                                                    padding-top: 9px;
+                                                    padding-bottom: 9px;
+                                                    spacing: 5px;
+                                                    Text { text: c.name; font-size: 12px; font-weight: 600; color: Palette.text; overflow: elide; }
+                                                    HorizontalLayout {
+                                                        spacing: 5px;
+                                                        cross-axis-alignment: center;
+                                                        Chip { label: root.en ? "On" : "开"; selected: c.on; clicked => { root.cap-toggle(c.idx); } }
+                                                        Chip { label: root.en ? "Off" : "关"; selected: !c.on; clicked => { root.cap-toggle(c.idx); } }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // parameters heading
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        SectionHead { text: root.en ? "Model parameters" : "单模型高级参数"; horizontal-stretch: 1; }
+                                        if root.params-changed > 0 : Text {
+                                            text: root.en ? root.params-changed + " changed" : "已改动 " + root.params-changed + " 项";
+                                            font-size: 11px;
+                                            color: Palette.warn;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: root.en ? "Show hints" : "显示说明";
+                                            font-size: 11px;
+                                            color: Palette.textSub;
+                                            vertical-alignment: center;
+                                        }
+                                        PillSwitch { checked <=> root.show-param-desc; toggled(v) => { root.param-desc-toggle(v); } }
+                                        Btn { label: root.en ? "Revert all" : "全部还原"; small: true; active: root.params-changed > 0; clicked => { root.params-revert-all(); } }
+                                    }
+
+                                    // parameters card
+                                    InfoCard {
+                                        VerticalLayout {
+                                            spacing: 0px;
+                                            for p in root.params : Rectangle {
+                                                border-radius: 10px;
+                                                background: p.changed ? Palette.bg : transparent;
+                                                VerticalLayout {
+                                                    padding-top: 9px;
+                                                    padding-bottom: 9px;
+                                                    padding-left: 12px;
+                                                    padding-right: 12px;
+                                                    spacing: 4px;
+
+                                                    HorizontalLayout {
+                                                        spacing: 8px;
+                                                        cross-axis-alignment: center;
+
+                                                        Text {
+                                                            width: 138px;
+                                                            text: root.en ? p.label-en : p.label-zh;
+                                                            font-size: 12px;
+                                                            color: Palette.text;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                        Rectangle {
+                                                            width: 18px;
+                                                            height: 18px;
+                                                            border-radius: 9px;
+                                                            background: Palette.bg;
+                                                            Text { text: "?"; font-size: 10px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
+                                                            TouchArea { mouse-cursor: pointer; clicked => { root.param-desc-toggle(!root.show-param-desc); } }
+                                                        }
+                                                        SoftInput {
+                                                            width: 142px;
+                                                            height: 28px;
+                                                            text: p.value;
+                                                            font-size: 12px;
+                                                            font-family: "Consolas";
+                                                            edited(text) => { root.param-edit(p.key, text); }
+                                                        }
+                                                        if p.changed : Text {
+                                                            text: (root.en ? "was " : "原 ") + p.original;
+                                                            font-size: 11px;
+                                                            color: Palette.warn;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                        if p.changed : Btn {
+                                                            label: "↩";
+                                                            flat: true;
+                                                            font-family: "Segoe UI Symbol";
+                                                            small: true;
+                                                            clicked => { root.param-revert(p.key); }
+                                                        }
+                                                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                                                        if p.reload : Text {
+                                                            text: root.en ? "reloads model" : "重载模型";
+                                                            font-size: 10px;
+                                                            color: Palette.muted;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                    if root.show-param-desc : HorizontalLayout {
+                                                        spacing: 8px;
+                                                        Rectangle { width: 138px; background: transparent; }
+                                                        Text {
+                                                            text: root.en ? p.desc-en : p.desc-zh;
+                                                            font-size: 11px;
+                                                            color: Palette.muted;
+                                                            horizontal-stretch: 1;
+                                                            wrap: TextWrap.word-wrap;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // bottom actions
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        Btn { label: root.en ? "Open models folder" : "打开模型目录"; small: true; clicked => { root.settings-open-dir(); } }
+                                        Btn { label: root.en ? "Refresh details" : "刷新详情"; small: true; clicked => { root.refresh-all(); } }
+                                        Btn { label: root.en ? "Use in chat" : "用它对话"; small: true; primary: true; clicked => { root.set-tab(1); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+}

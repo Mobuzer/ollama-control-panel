@@ -1,494 +1,14 @@
 import { ScrollView } from "std-widgets.slint";
+import { Palette, Btn, Chip, SoftInput, SoftArea, NavItem, PillSwitch, ThinBar, WinCtl, StatusPill, SectionHead, HintText, KvRow, FieldLabel, CardBox, InfoCard, Spark, ModelRow, RunRow, InfoRow, CapRow, ParamRow, RecTier, ScanRow, ChatMsg } from "widgets.slint";
+import { PageModels } from "page_models.slint";
+import { PageChat } from "page_chat.slint";
+import { PageService } from "page_service.slint";
+import { PageSettings } from "page_settings.slint";
+import { PageLogs } from "page_logs.slint";
+import { PageEngine } from "page_engine.slint";
+import { PagePanel } from "page_panel.slint";
+export { Palette } from "widgets.slint";
 
-// 调色板：浅色 / 深色两套，界面颜色都从这里取；dark 由标题栏的深/浅色按钮或主程序设置。
-export global Palette {
-    in-out property <bool> dark: false;
-    out property <color> bg: dark ? #10141B : #F4F6F9;
-    out property <color> surface: dark ? #171C25 : #FFFFFF;
-    out property <color> surfaceAlt: dark ? #232B39 : #E9ECF1;
-    out property <color> border: dark ? #2C3543 : #E3E7EE;
-    out property <color> borderStrong: dark ? #3F4A5C : #C9D0DC;
-    out property <color> text: dark ? #E7EBF2 : #151A23;
-    out property <color> textSub: dark ? #BFC8D6 : #3A4353;
-    out property <color> muted: dark ? #8B95A6 : #6F7888;
-    out property <color> faint: dark ? #6E7889 : #98A1B0;
-    out property <color> ink: dark ? #2B3648 : #232A37;
-    out property <color> onInk: #FFFFFF;
-    out property <color> accent: dark ? #5B8DFF : #3C6DDF;
-    out property <color> accentSoft: dark ? #1E2D4A : #E8EEFB;
-    out property <color> violet: dark ? #9C86FF : #7A5AF8;
-    out property <color> ok: dark ? #46C68C : #1F7B4E;
-    out property <color> okSoft: dark ? #16301F : #E8F7EF;
-    out property <color> warn: dark ? #E3A64C : #A66A16;
-    out property <color> warnSoft: dark ? #33280F : #FFF9E8;
-    out property <color> danger: dark ? #F26870 : #B83842;
-    out property <color> dangerSoft: dark ? #3A1C21 : #FBE3E6;
-    out property <color> selection: dark ? #35528A : #37506F;
-}
-
-export struct ModelRow {
-    name: string,
-    meta: string,
-    size-text: string,
-    running: bool,
-    selected: bool,
-    checked: bool,
-}
-
-export struct RunRow {
-    name: string,
-    detail: string,
-}
-
-export struct InfoRow {
-    k: string,
-    v: string,
-}
-
-export struct CapRow {
-    name: string,
-    on: bool,
-    idx: int,
-}
-
-export struct ParamRow {
-    key: string,
-    label-zh: string,
-    label-en: string,
-    value: string,
-    original: string,
-    desc-zh: string,
-    desc-en: string,
-    changed: bool,
-    reload: bool,
-}
-
-export struct RecTier {
-    key: string,
-    name-zh: string,
-    name-en: string,
-    detail-zh: string,
-    detail-en: string,
-    blocked: bool,
-}
-
-export struct ScanRow {
-    idx: int,
-    name: string,
-    meta: string,
-    source: string,
-    action: string,
-    can-import: bool,
-    busy: bool,
-    done: bool,
-    failed: bool,
-}
-
-export struct ChatMsg {
-    role: string,
-    content: string,
-    chars: int,
-}
-
-component Btn inherits Rectangle {
-    in property <string> label;
-    in property <bool> primary: false;
-    in property <bool> small: false;
-    in property <bool> danger: false;
-    in property <bool> active: true;
-    in property <bool> ghost: false;
-    in property <bool> flat: false;
-    in property <string> font-family: "Microsoft YaHei UI";
-    callback clicked();
-
-    height: root.small ? 30px : 34px;
-    width: root.flat ? 26px : max(root.small ? 46px : 58px, txt.preferred-width + (root.small ? 22px : 28px));
-    border-radius: 8px;
-    background: root.flat
-        ? (ta.has-hover ? Palette.surface : transparent)
-        : !root.active
-            ? Palette.surface
-            : root.primary
-                ? (ta.has-hover ? Palette.text : Palette.text)
-                : root.danger
-                    ? (ta.has-hover ? Palette.faint : Palette.surface)
-                    : root.ghost
-                        ? (ta.has-hover ? Palette.surface : transparent)
-                        : (ta.has-hover ? Palette.muted : Palette.surface);
-
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        enabled: root.active;
-        clicked => { if (root.active) { root.clicked(); } }
-    }
-    txt := Text {
-        text: root.label;
-        font-size: root.small ? 12px : 13px;
-        font-weight: root.primary ? 600 : 400;
-        font-family: root.font-family;
-        color: !root.active ? Palette.faint : root.primary ? Palette.onInk : root.danger ? Palette.danger : root.ghost ? Palette.textSub : Palette.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
-component Chip inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected: false;
-    callback clicked();
-
-    height: 27px;
-    width: max(40px, txt.preferred-width + 22px);
-    border-radius: 8px;
-    background: root.selected ? Palette.ink : (ta.has-hover ? Palette.surfaceAlt : Palette.surface);
-
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    txt := Text {
-        text: root.label;
-        font-size: 12px;
-        font-weight: root.selected ? 600 : 400;
-        color: root.selected ? Palette.onInk : Palette.textSub;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
-component SoftInput inherits Rectangle {
-    in-out property <string> text <=> input.text;
-    in property <string> placeholder-text;
-    in property <length> font-size: 12px;
-    in property <string> font-family: "Microsoft YaHei UI";
-    callback edited(text: string);
-
-    height: 32px;
-    background: Palette.bg;
-    border-width: 1px;
-    border-color: Palette.border;
-    border-radius: 8px;
-    clip: true;
-
-    input := TextInput {
-        x: 11px;
-        width: max(1px, parent.width - 22px);
-        height: parent.height;
-        single-line: true;
-        vertical-alignment: center;
-        font-size: root.font-size;
-        font-family: root.font-family;
-        color: Palette.text;
-        selection-background-color: Palette.selection;
-        selection-foreground-color: #FFFFFF;
-        edited => { root.edited(self.text); }
-    }
-    if root.text == "" : Text {
-        x: 11px;
-        width: max(1px, parent.width - 22px);
-        height: parent.height;
-        text: root.placeholder-text;
-        font-size: root.font-size;
-        font-family: root.font-family;
-        color: Palette.muted;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
-component SoftArea inherits Rectangle {
-    in-out property <string> text <=> input.text;
-    in property <string> placeholder-text;
-    in property <bool> read-only: false;
-    in property <bool> flat: false;
-    in property <length> font-size: 12px;
-    in property <string> font-family: "Microsoft YaHei UI";
-
-    background: root.flat ? transparent : Palette.surface;
-    border-width: root.flat ? 0px : 1px;
-    border-color: Palette.border;
-    border-radius: root.flat ? 0px : 10px;
-    clip: true;
-
-    input := TextInput {
-        x: root.flat ? 4px : 11px;
-        y: root.flat ? 3px : 8px;
-        width: max(1px, root.width - (root.flat ? 8px : 22px));
-        height: max(1px, root.height - (root.flat ? 6px : 16px));
-        single-line: false;
-        wrap: TextWrap.word-wrap;
-        read-only: root.read-only;
-        font-size: root.font-size;
-        font-family: root.font-family;
-        color: Palette.text;
-        selection-background-color: Palette.selection;
-        selection-foreground-color: #FFFFFF;
-        accessible-role: none;
-    }
-    if root.text == "" && root.placeholder-text != "" : Text {
-        x: root.flat ? 5px : 11px;
-        y: root.flat ? 3px : 8px;
-        width: max(1px, root.width - (root.flat ? 10px : 22px));
-        text: root.placeholder-text;
-        font-size: root.font-size;
-        font-family: root.font-family;
-        color: Palette.muted;
-        wrap: TextWrap.word-wrap;
-    }
-}
-
-component NavItem inherits Rectangle {
-    in property <string> label;
-    in property <bool> active: false;
-    callback clicked();
-
-    height: 38px;
-    border-radius: 10px;
-    background: root.active ? Palette.surface : (ta.has-hover ? Palette.bg : transparent);
-    border-width: root.active ? 1px : 0px;
-    border-color: Palette.border;
-
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    if root.active : Rectangle {
-        x: 0px;
-        y: 11px;
-        width: 3px;
-        height: 16px;
-        border-radius: 1.5px;
-        background: Palette.ink;
-    }
-    Text {
-        x: 17px;
-        width: parent.width - 26px;
-        height: parent.height;
-        text: root.label;
-        font-size: 13px;
-        font-weight: root.active ? 600 : 400;
-        color: root.active ? Palette.text : Palette.textSub;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
-component PillSwitch inherits Rectangle {
-    in-out property <bool> checked: false;
-    callback toggled(bool);
-
-    width: 42px;
-    height: 22px;
-    border-radius: 11px;
-    background: root.checked ? Palette.ink : Palette.muted;
-
-    Rectangle {
-        x: root.checked ? parent.width - 19px : 3px;
-        y: 3px;
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
-        background: Palette.surface;
-        drop-shadow-blur: 3px;
-        drop-shadow-offset-y: 1px;
-        drop-shadow-color: #26000000;
-    }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
-    }
-}
-
-component ThinBar inherits Rectangle {
-    in property <float> ratio: 0.0;
-
-    height: 4px;
-    border-radius: 2px;
-    background: Palette.accentSoft;
-
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        height: parent.height;
-        border-radius: 2px;
-        width: max(0px, parent.width * clamp(root.ratio, 0.0, 1.0));
-        background: root.ratio >= 0.85 ? Palette.warn : Palette.muted;
-    }
-}
-
-component WinCtl inherits Rectangle {
-    in property <int> kind: 0; // 0 minimize, 1 maximize/restore, 2 close
-    in property <bool> maximized: false;
-    callback clicked();
-
-    width: 36px;
-    height: 30px;
-    border-radius: 8px;
-    background: ta.has-hover ? (root.kind == 2 ? Palette.danger : Palette.muted) : transparent;
-
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-
-    if root.kind == 0 : Rectangle {
-        x: (parent.width - 10px) / 2;
-        y: (parent.height - 1.5px) / 2;
-        width: 10px;
-        height: 1.5px;
-        border-radius: 0.75px;
-        background: Palette.ink;
-    }
-    if root.kind == 1 && !root.maximized : Rectangle {
-        x: (parent.width - 10px) / 2;
-        y: (parent.height - 10px) / 2;
-        width: 10px;
-        height: 10px;
-        border-width: 1.3px;
-        border-color: Palette.borderStrong;
-        border-radius: 2px;
-        background: transparent;
-    }
-    if root.kind == 1 && root.maximized : Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: transparent;
-        Rectangle {
-            x: (parent.width - 8px) / 2 + 2px;
-            y: (parent.height - 8px) / 2 - 2px;
-            width: 8px;
-            height: 8px;
-            border-width: 1.2px;
-            border-color: Palette.borderStrong;
-            border-radius: 1.5px;
-            background: transparent;
-        }
-        Rectangle {
-            x: (parent.width - 8px) / 2 - 2px;
-            y: (parent.height - 8px) / 2 + 1px;
-            width: 9px;
-            height: 9px;
-            border-width: 1.2px;
-            border-color: Palette.borderStrong;
-            border-radius: 1.5px;
-            background: Palette.bg;
-        }
-    }
-    if root.kind == 2 : Text {
-        text: "✕";
-        font-size: 11px;
-        font-family: "Segoe UI Symbol";
-        font-weight: 700;
-        color: ta.has-hover ? Palette.onInk : Palette.textSub;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
-component StatusPill inherits Rectangle {
-    in property <string> label;
-    in property <bool> positive: false;
-
-    height: 24px;
-    width: max(52px, txt.preferred-width + 22px);
-    border-radius: 12px;
-    background: root.positive ? Palette.bg : Palette.surface;
-
-    txt := Text {
-        text: root.label;
-        font-size: 11px;
-        font-weight: 600;
-        color: root.positive ? Palette.ok : Palette.textSub;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
-component SectionHead inherits Text {
-    font-size: 14px;
-    font-weight: 600;
-    color: Palette.text;
-    vertical-alignment: center;
-}
-
-component HintText inherits Text {
-    font-size: 11px;
-    color: Palette.muted;
-    wrap: TextWrap.word-wrap;
-    vertical-alignment: center;
-}
-
-component KvRow inherits HorizontalLayout {
-    in property <string> k;
-    in property <string> v;
-    height: 27px;
-    spacing: 12px;
-    cross-axis-alignment: center;
-
-    Text {
-        width: 150px;
-        text: root.k;
-        font-size: 12px;
-        color: Palette.muted;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    Text {
-        text: root.v;
-        font-size: 12px;
-        color: Palette.text;
-        vertical-alignment: center;
-        horizontal-stretch: 1;
-        wrap: TextWrap.word-wrap;
-        overflow: elide;
-    }
-}
-
-component FieldLabel inherits Text {
-    width: 124px;
-    font-size: 12px;
-    color: Palette.textSub;
-    vertical-alignment: center;
-    overflow: elide;
-}
-
-component CardBox inherits Rectangle {
-    background: Palette.surface;
-    border-width: 1px;
-    border-color: Palette.border;
-    border-radius: 14px;
-}
-
-component InfoCard inherits Rectangle {
-    background: Palette.surface;
-    border-width: 1px;
-    border-color: Palette.border;
-    border-radius: 12px;
-}
-
-component Spark inherits Rectangle {
-    in property <[float]> vals;
-    in property <color> tint: Palette.accent;
-    background: transparent;
-    HorizontalLayout {
-        x: 0px; y: 0px;
-        width: parent.width;
-        height: parent.height;
-        alignment: end;
-        spacing: 1px;
-        for v in vals : Rectangle {
-            horizontal-stretch: 1;
-            height: max(2px, parent.height * clamp(v, 0.0, 1.0));
-            background: tint;
-            border-radius: 1px;
-        }
-    }
-}
 export component AppWindow inherits Window {
     title: root.en ? "Ollama Control Panel" : "Ollama 控制面板";
     no-frame: true;
@@ -577,6 +97,11 @@ export component AppWindow inherits Window {
     in-out property <bool> auto-start-open: true;
     in-out property <bool> stop-engine-on-close: false;
     in-out property <bool> start-desktop: true;
+    in-out property <[RunRow]> svc-running: [];
+    in-out property <bool> autostart-minimized: false;
+
+    // onboarding
+    in-out property <bool> onboard-show: false;
 
     // settings
     in-out property <string> set-host: "";
@@ -670,6 +195,9 @@ export component AppWindow inherits Window {
     callback auto-start-open-toggle(bool);
     callback stop-on-close-toggle(bool);
     callback svc-startmode-toggle(bool);
+    callback svc-unload-all();
+    callback svc-autostart-minimized-toggle(bool);
+    callback onboard-close(int);
     callback settings-save-port();
     callback settings-save-exe();
     callback settings-browse-exe();
@@ -877,6 +405,7 @@ export component AppWindow inherits Window {
             NavItem { label: root.en ? "Settings" : "全局设置"; active: root.page == 3; clicked => { root.chat-dropdown-open = false; root.set-tab(3); } }
             NavItem { label: root.en ? "Logs" : "日志"; active: root.page == 4; clicked => { root.chat-dropdown-open = false; root.set-tab(4); } }
             NavItem { label: root.en ? "Engine" : "引擎"; active: root.page == 5; clicked => { root.chat-dropdown-open = false; root.set-tab(5); } }
+            NavItem { label: root.en ? "Panel" : "面板"; active: root.page == 6; clicked => { root.chat-dropdown-open = false; root.set-tab(6); } }
 
             Rectangle { vertical-stretch: 1; background: transparent; }
 
@@ -946,1351 +475,178 @@ export component AppWindow inherits Window {
                 background: Palette.surface;
 
                 // ---------- MODELS (page 0) ----------
-                if root.page == 0 : Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    background: Palette.surface;
-
-                    VerticalLayout {
-                        spacing: 0px;
-
-                        // page header
-                        Rectangle {
-                            height: 76px;
-                            background: Palette.surface;
-                            HorizontalLayout {
-                                padding-left: 28px;
-                                padding-right: 22px;
-                                spacing: 8px;
-                                cross-axis-alignment: center;
-
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 3px;
-                                    alignment: center;
-                                    Text {
-                                        text: root.en ? "Models" : "模型库";
-                                        font-size: 24px;
-                                        font-weight: 700;
-                                        color: Palette.text;
-                                        overflow: elide;
-                                    }
-                                    Text {
-                                        text: root.en ? "Load, organize and tune your local models." : "管理本地模型，载入、整理与逐项调参。";
-                                        font-size: 11px;
-                                        color: Palette.muted;
-                                        overflow: elide;
-                                    }
-                                }
-                                Btn { label: root.en ? "Refresh" : "刷新"; small: true; ghost: true; clicked => { root.refresh-all(); } }
-                                Btn { label: root.en ? "Scan disk" : "扫描导入"; small: true; clicked => { root.open-scan-import(); } }
-                                Btn { label: root.en ? "Import GGUF" : "导入 GGUF"; small: true; clicked => { root.open-import(); } }
-                                Btn { label: root.en ? "Download model" : "下载模型"; small: true; primary: true; clicked => { root.open-pull(); } }
-                            }
-                        }
-
-                        HorizontalLayout {
-                            vertical-stretch: 1;
-                            spacing: 0px;
-
-                            // model list column
-                            Rectangle {
-                                width: 292px;
-                                background: Palette.surface;
-
-                                Rectangle {
-                                    x: parent.width - 1px;
-                                    y: 0px;
-                                    width: 1px;
-                                    height: parent.height;
-                                    background: Palette.bg;
-                                }
-
-                                VerticalLayout {
-                                    spacing: 0px;
-
-                                    // search + sort
-                                    Rectangle {
-                                        height: 54px;
-                                        background: transparent;
-                                        HorizontalLayout {
-                                            padding-left: 12px;
-                                            padding-right: 10px;
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            SoftInput {
-                                                horizontal-stretch: 1;
-                                                text <=> root.search-text;
-                                                placeholder-text: root.en ? "Search models" : "搜索模型";
-                                                font-size: 12px;
-                                                edited => { root.search-edited(); }
-                                            }
-                                            Btn { label: root.sort-label; small: true; clicked => { root.sort-toggle(); } }
-                                            Btn { label: root.batch-mode ? (root.en ? "Done" : "完成") : (root.en ? "Batch" : "批量"); small: true; ghost: !root.batch-mode; clicked => { root.batch-toggle(); } }
-                                        }
-                                    }
-
-                                    // running models
-                                    if root.running.length > 0 : Rectangle {
-                                        height: min(36px + root.running.length * 38px, 156px);
-                                        background: Palette.bg;
-
-                                        VerticalLayout {
-                                            padding-top: 7px;
-                                            padding-left: 12px;
-                                            padding-right: 10px;
-                                            padding-bottom: 6px;
-                                            spacing: 4px;
-
-                                            HorizontalLayout {
-                                                spacing: 6px;
-                                                cross-axis-alignment: center;
-                                                Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Palette.ok; }
-                                                Text {
-                                                    text: (root.en ? "Running · " : "运行中 · ") + root.running.length;
-                                                    font-size: 10px;
-                                                    font-weight: 600;
-                                                    color: Palette.textSub;
-                                                    horizontal-stretch: 1;
-                                                }
-                                            }
-                                            ScrollView {
-                                                height: parent.height - 20px;
-                                                horizontal-stretch: 1;
-                                                VerticalLayout {
-                                                    width: parent.width;
-                                                    spacing: 4px;
-                                                    for r in root.running : HorizontalLayout {
-                                                        height: 34px;
-                                                        spacing: 6px;
-                                                        cross-axis-alignment: center;
-                                                        VerticalLayout {
-                                                            horizontal-stretch: 1;
-                                                            spacing: 0px;
-                                                            alignment: center;
-                                                            Text { text: r.name; font-size: 11px; font-weight: 600; color: Palette.text; overflow: elide; }
-                                                            Text { text: r.detail; font-size: 10px; color: Palette.muted; overflow: elide; }
-                                                        }
-                                                        Btn { label: root.en ? "Unload" : "卸下"; small: true; ghost: true; clicked => { root.running-unload(r.name); } }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // list caption
-                                    Rectangle {
-                                        height: 36px;
-                                        background: transparent;
-                                        HorizontalLayout {
-                                            padding-left: 16px;
-                                            padding-right: 14px;
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            Text {
-                                                text: root.en ? "Local models" : "本地模型";
-                                                font-size: 11px;
-                                                font-weight: 600;
-                                                color: Palette.muted;
-                                                horizontal-stretch: 1;
-                                                vertical-alignment: center;
-                                            }
-                                            if root.batch-mode : Btn { label: (root.en ? "Unload " : "卸下 ") + root.checked-count; small: true; ghost: true; clicked => { root.batch-unload(); } }
-                                            if root.batch-mode : Btn { label: (root.en ? "Delete " : "删除 ") + root.checked-count; small: true; ghost: true; clicked => { root.batch-delete(); } }
-                                            Text {
-                                                text: root.model-count;
-                                                font-size: 10px;
-                                                color: Palette.muted;
-                                                vertical-alignment: center;
-                                            }
-                                        }
-                                    }
-
-                                    // model rows
-                                    ScrollView {
-                                        vertical-stretch: 1;
-                                        width: parent.width;
-                                        VerticalLayout {
-                                            width: parent.width;
-                                            spacing: 0px;
-                                            for m[index] in root.models : Rectangle {
-                                                height: 64px;
-                                                background: transparent;
-                                                Rectangle {
-                                                    x: 8px;
-                                                    y: 3px;
-                                                    width: parent.width - 16px;
-                                                    height: 58px;
-                                                    border-radius: 11px;
-                                                    background: m.selected ? Palette.surface : transparent;
-                                                    border-width: m.selected ? 1px : 0px;
-                                                    border-color: Palette.border;
-
-                                                    if root.batch-mode : Rectangle {
-                                                        x: 12px;
-                                                        y: (parent.height - 16px) / 2;
-                                                        width: 16px;
-                                                        height: 16px;
-                                                        border-radius: 5px;
-                                                        background: m.checked ? Palette.accent : transparent;
-                                                        border-width: 1.5px;
-                                                        border-color: m.checked ? Palette.accent : Palette.faint;
-                                                        Text {
-                                                            text: "✓";
-                                                            color: Palette.onInk;
-                                                            font-size: 10px;
-                                                            font-weight: 700;
-                                                            horizontal-alignment: center;
-                                                            vertical-alignment: center;
-                                                        }
-                                                    }
-                                                    if !root.batch-mode : Rectangle {
-                                                        x: 13px;
-                                                        y: (parent.height - 6px) / 2;
-                                                        width: 6px;
-                                                        height: 6px;
-                                                        border-radius: 3px;
-                                                        background: m.running ? Palette.ok : transparent;
-                                                    }
-                                                    VerticalLayout {
-                                                        x: root.batch-mode ? 38px : 26px;
-                                                        y: 0px;
-                                                        width: parent.width - (root.batch-mode ? 52px : 40px) - (root.custom-sort ? 30px : 0px);
-                                                        height: parent.height;
-                                                        spacing: 2px;
-                                                        alignment: center;
-                                                        Text {
-                                                            text: m.name;
-                                                            font-size: 12px;
-                                                            font-weight: 600;
-                                                            color: Palette.text;
-                                                            overflow: elide;
-                                                        }
-                                                        Text {
-                                                            text: m.meta + " · " + m.size-text;
-                                                            font-size: 10px;
-                                                            color: Palette.muted;
-                                                            overflow: elide;
-                                                        }
-                                                    }
-                                                }
-                                                if root.custom-sort : Rectangle {
-                                                    x: parent.width - 36px;
-                                                    y: 5px;
-                                                    width: 26px;
-                                                    height: 48px;
-                                                    background: transparent;
-                                                    Rectangle {
-                                                        x: 0px; y: 0px; width: 26px; height: 22px; border-radius: 6px; background: Palette.bg;
-                                                        Text { text: "▲"; font-size: 8px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
-                                                        TouchArea { mouse-cursor: pointer; clicked => { root.model-move(index, -1); } }
-                                                    }
-                                                    Rectangle {
-                                                        x: 0px; y: 24px; width: 26px; height: 22px; border-radius: 6px; background: Palette.bg;
-                                                        Text { text: "▼"; font-size: 8px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
-                                                        TouchArea { mouse-cursor: pointer; clicked => { root.model-move(index, 1); } }
-                                                    }
-                                                }
-                                                TouchArea { mouse-cursor: pointer; clicked => { if (root.batch-mode) { root.model-check(index); } else { root.select-model(index); } } }
-                                            }
-                                            if root.models.length == 0 : VerticalLayout {
-                                                padding: 18px;
-                                                spacing: 4px;
-                                                Text {
-                                                    text: root.en ? "No models found" : "没有找到模型";
-                                                    font-size: 12px;
-                                                    font-weight: 600;
-                                                    color: Palette.textSub;
-                                                }
-                                                Text {
-                                                    text: root.en ? "Download one or import a GGUF file." : "下载一个模型，或导入 GGUF 文件。";
-                                                    font-size: 11px;
-                                                    color: Palette.muted;
-                                                    wrap: TextWrap.word-wrap;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // model detail pane
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                background: Palette.surface;
-
-                                if root.selected-name == "" : VerticalLayout {
-                                    alignment: center;
-                                    spacing: 7px;
-                                    padding: 30px;
-                                    Text {
-                                        text: root.en ? "Select a model" : "选择一个模型";
-                                        font-size: 18px;
-                                        font-weight: 600;
-                                        color: Palette.textSub;
-                                        horizontal-alignment: center;
-                                    }
-                                    Text {
-                                        text: root.en ? "Load, copy, rename, delete and tune parameters, or jump into chat." : "从左侧选择模型，载入、复制、改名、删除、调参或直接对话。";
-                                        font-size: 12px;
-                                        color: Palette.muted;
-                                        horizontal-alignment: center;
-                                        wrap: TextWrap.word-wrap;
-                                    }
-                                }
-
-                                if root.selected-name != "" : ScrollView {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    VerticalLayout {
-                                        width: parent.width;
-                                        padding-left: 26px;
-                                        padding-right: 26px;
-                                        padding-top: 18px;
-                                        padding-bottom: 30px;
-                                        spacing: 14px;
-
-                                        // title + state
-                                        HorizontalLayout {
-                                            spacing: 12px;
-                                            cross-axis-alignment: center;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 4px;
-                                                alignment: center;
-                                                Text {
-                                                    text: root.selected-name;
-                                                    font-size: 22px;
-                                                    font-weight: 700;
-                                                    color: Palette.text;
-                                                    overflow: elide;
-                                                }
-                                                Text {
-                                                    text: root.en ? "Per-model controls and request parameters" : "单模型控制与请求参数";
-                                                    font-size: 11px;
-                                                    color: Palette.muted;
-                                                }
-                                            }
-                                            StatusPill {
-                                                label: root.selected-loaded ? (root.en ? "Loaded" : "已载入") : (root.en ? "Not loaded" : "未载入");
-                                                positive: root.selected-loaded;
-                                            }
-                                        }
-
-                                        // actions
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            if !root.selected-loaded : Btn { label: root.en ? "Load" : "载入"; primary: true; small: true; active: !root.selected-busy; clicked => { root.model-load(); } }
-                                            if root.selected-loaded : Btn { label: root.en ? "Unload" : "卸下"; small: true; active: !root.selected-busy; clicked => { root.model-unload(); } }
-                                            Btn { label: root.en ? "Copy" : "复制"; small: true; active: !root.selected-busy; clicked => { root.open-copy(); } }
-                                            Btn { label: root.en ? "Rename" : "改名"; small: true; active: !root.selected-busy; clicked => { root.open-rename(); } }
-                                            Btn { label: root.en ? "Delete" : "删除"; small: true; danger: true; active: !root.selected-busy; clicked => { root.open-delete(); } }
-                                            Rectangle { horizontal-stretch: 1; background: transparent; }
-                                            Btn { label: root.en ? "Parameter recommendation" : "参数推荐"; small: true; active: !root.selected-busy; clicked => { root.open-recommend(); } }
-                                        }
-
-                                        // info card
-                                        InfoCard {
-                                            height: info-box.preferred-height + 24px;
-                                            info-box := VerticalLayout {
-                                                padding-left: 16px;
-                                                padding-right: 16px;
-                                                padding-top: 12px;
-                                                padding-bottom: 12px;
-                                                spacing: 1px;
-                                                for row in root.sel-info : KvRow { k: row.k; v: row.v; }
-                                            }
-                                        }
-
-                                        // capabilities
-                                        VerticalLayout {
-                                            spacing: 7px;
-                                            SectionHead { text: root.en ? "Capabilities" : "能力标记"; }
-                                            HintText { text: root.en ? "Defaults come from Ollama; manual changes are remembered per model." : "默认按 Ollama 自报，手动切换后会记住；只保留开 / 关两态。"; }
-                                            if root.caps.length == 0 : HintText { text: root.en ? "Ollama doesn't report any extra capability for this model (text chat only)." : "Ollama 没有报告这个模型的额外能力（纯文本对话）。"; }
-                                            HorizontalLayout {
-                                                spacing: 10px;
-                                                cross-axis-alignment: start;
-                                                for c in root.caps : Rectangle {
-                                                    width: 170px;
-                                                    height: 76px;
-                                                    border-radius: 12px;
-                                                    background: Palette.surface;
-                                                    border-width: 1px;
-                                                    border-color: Palette.border;
-                                                    VerticalLayout {
-                                                        padding-left: 11px;
-                                                        padding-right: 11px;
-                                                        padding-top: 9px;
-                                                        padding-bottom: 9px;
-                                                        spacing: 5px;
-                                                        Text { text: c.name; font-size: 12px; font-weight: 600; color: Palette.text; overflow: elide; }
-                                                        HorizontalLayout {
-                                                            spacing: 5px;
-                                                            cross-axis-alignment: center;
-                                                            Chip { label: root.en ? "On" : "开"; selected: c.on; clicked => { root.cap-toggle(c.idx); } }
-                                                            Chip { label: root.en ? "Off" : "关"; selected: !c.on; clicked => { root.cap-toggle(c.idx); } }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // parameters heading
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            cross-axis-alignment: center;
-                                            SectionHead { text: root.en ? "Model parameters" : "单模型高级参数"; horizontal-stretch: 1; }
-                                            if root.params-changed > 0 : Text {
-                                                text: root.en ? root.params-changed + " changed" : "已改动 " + root.params-changed + " 项";
-                                                font-size: 11px;
-                                                color: Palette.warn;
-                                                vertical-alignment: center;
-                                            }
-                                            Text {
-                                                text: root.en ? "Show hints" : "显示说明";
-                                                font-size: 11px;
-                                                color: Palette.textSub;
-                                                vertical-alignment: center;
-                                            }
-                                            PillSwitch { checked <=> root.show-param-desc; toggled(v) => { root.param-desc-toggle(v); } }
-                                            Btn { label: root.en ? "Revert all" : "全部还原"; small: true; active: root.params-changed > 0; clicked => { root.params-revert-all(); } }
-                                        }
-
-                                        // parameters card
-                                        InfoCard {
-                                            VerticalLayout {
-                                                spacing: 0px;
-                                                for p in root.params : Rectangle {
-                                                    border-radius: 10px;
-                                                    background: p.changed ? Palette.bg : transparent;
-                                                    VerticalLayout {
-                                                        padding-top: 9px;
-                                                        padding-bottom: 9px;
-                                                        padding-left: 12px;
-                                                        padding-right: 12px;
-                                                        spacing: 4px;
-
-                                                        HorizontalLayout {
-                                                            spacing: 8px;
-                                                            cross-axis-alignment: center;
-
-                                                            Text {
-                                                                width: 138px;
-                                                                text: root.en ? p.label-en : p.label-zh;
-                                                                font-size: 12px;
-                                                                color: Palette.text;
-                                                                vertical-alignment: center;
-                                                                overflow: elide;
-                                                            }
-                                                            Rectangle {
-                                                                width: 18px;
-                                                                height: 18px;
-                                                                border-radius: 9px;
-                                                                background: Palette.bg;
-                                                                Text { text: "?"; font-size: 10px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
-                                                                TouchArea { mouse-cursor: pointer; clicked => { root.param-desc-toggle(!root.show-param-desc); } }
-                                                            }
-                                                            SoftInput {
-                                                                width: 142px;
-                                                                height: 28px;
-                                                                text: p.value;
-                                                                font-size: 12px;
-                                                                font-family: "Consolas";
-                                                                edited(text) => { root.param-edit(p.key, text); }
-                                                            }
-                                                            if p.changed : Text {
-                                                                text: (root.en ? "was " : "原 ") + p.original;
-                                                                font-size: 11px;
-                                                                color: Palette.warn;
-                                                                vertical-alignment: center;
-                                                                overflow: elide;
-                                                            }
-                                                            if p.changed : Btn {
-                                                                label: "↩";
-                                                                flat: true;
-                                                                font-family: "Segoe UI Symbol";
-                                                                small: true;
-                                                                clicked => { root.param-revert(p.key); }
-                                                            }
-                                                            Rectangle { horizontal-stretch: 1; background: transparent; }
-                                                            if p.reload : Text {
-                                                                text: root.en ? "reloads model" : "重载模型";
-                                                                font-size: 10px;
-                                                                color: Palette.muted;
-                                                                vertical-alignment: center;
-                                                            }
-                                                        }
-                                                        if root.show-param-desc : HorizontalLayout {
-                                                            spacing: 8px;
-                                                            Rectangle { width: 138px; background: transparent; }
-                                                            Text {
-                                                                text: root.en ? p.desc-en : p.desc-zh;
-                                                                font-size: 11px;
-                                                                color: Palette.muted;
-                                                                horizontal-stretch: 1;
-                                                                wrap: TextWrap.word-wrap;
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // bottom actions
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.en ? "Open models folder" : "打开模型目录"; small: true; clicked => { root.settings-open-dir(); } }
-                                            Btn { label: root.en ? "Refresh details" : "刷新详情"; small: true; clicked => { root.refresh-all(); } }
-                                            Btn { label: root.en ? "Use in chat" : "用它对话"; small: true; primary: true; clicked => { root.set-tab(1); } }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if root.page == 0 : PageModels {
+    batch-delete() => { root.batch-delete(); }
+    batch-mode <=> root.batch-mode;
+    batch-toggle() => { root.batch-toggle(); }
+    batch-unload() => { root.batch-unload(); }
+    cap-toggle(a0) => { root.cap-toggle(a0); }
+    caps <=> root.caps;
+    checked-count <=> root.checked-count;
+    custom-sort <=> root.custom-sort;
+    en <=> root.en;
+    model-check(a0) => { root.model-check(a0); }
+    model-count <=> root.model-count;
+    model-load() => { root.model-load(); }
+    model-move(a0, a1) => { root.model-move(a0, a1); }
+    model-unload() => { root.model-unload(); }
+    models <=> root.models;
+    open-copy() => { root.open-copy(); }
+    open-delete() => { root.open-delete(); }
+    open-import() => { root.open-import(); }
+    open-pull() => { root.open-pull(); }
+    open-recommend() => { root.open-recommend(); }
+    open-rename() => { root.open-rename(); }
+    open-scan-import() => { root.open-scan-import(); }
+    param-desc-toggle(a0) => { root.param-desc-toggle(a0); }
+    param-edit(a0, a1) => { root.param-edit(a0, a1); }
+    param-revert(a0) => { root.param-revert(a0); }
+    params <=> root.params;
+    params-changed <=> root.params-changed;
+    params-revert-all() => { root.params-revert-all(); }
+    refresh-all() => { root.refresh-all(); }
+    running <=> root.running;
+    running-unload(a0) => { root.running-unload(a0); }
+    search-edited() => { root.search-edited(); }
+    search-text <=> root.search-text;
+    sel-info <=> root.sel-info;
+    select-model(a0) => { root.select-model(a0); }
+    selected-busy <=> root.selected-busy;
+    selected-loaded <=> root.selected-loaded;
+    selected-name <=> root.selected-name;
+    set-tab(a0) => { root.set-tab(a0); }
+    settings-open-dir() => { root.settings-open-dir(); }
+    show-param-desc <=> root.show-param-desc;
+    sort-label <=> root.sort-label;
+    sort-toggle() => { root.sort-toggle(); }
                 }
 
                 // ---------- CHAT (page 1) ----------
-                if root.page == 1 : Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    background: Palette.surface;
-                    clip: true;
-
-                    VerticalLayout {
-                        spacing: 0px;
-
-                        // header
-                        Rectangle {
-                            height: 64px;
-                            background: Palette.surface;
-                            HorizontalLayout {
-                                padding-left: 28px;
-                                padding-right: 24px;
-                                spacing: 12px;
-                                cross-axis-alignment: center;
-
-                                Text {
-                                    width: 84px;
-                                    text: root.en ? "Chat" : "对话";
-                                    font-size: 24px;
-                                    font-weight: 700;
-                                    color: Palette.text;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                Rectangle {
-                                    width: 280px;
-                                    height: 34px;
-                                    border-radius: 9px;
-                                    background: Palette.bg;
-                                    border-width: 1px;
-                                    border-color: Palette.border;
-
-                                    Text {
-                                        x: 12px;
-                                        width: parent.width - 38px;
-                                        height: parent.height;
-                                        text: root.chat-model-index >= 0 && root.chat-model-index < root.chat-models.length ? root.chat-models[root.chat-model-index] : "";
-                                        font-size: 12px;
-                                        font-weight: 600;
-                                        color: Palette.text;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                    }
-                                    Text {
-                                        x: parent.width - 28px;
-                                        width: 22px;
-                                        height: parent.height;
-                                        text: root.chat-dropdown-open ? "^" : "v";
-                                        font-size: 11px;
-                                        font-weight: 700;
-                                        font-family: "Segoe UI";
-                                        color: Palette.muted;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                    TouchArea { mouse-cursor: pointer; clicked => { root.chat-dropdown-open = !root.chat-dropdown-open; } }
-                                }
-                                Btn { label: root.en ? "Clear" : "清空"; small: true; ghost: true; active: !root.chat-busy; clicked => { root.chat-clear(); } }
-                                Rectangle { horizontal-stretch: 1; background: transparent; }
-                                Text {
-                                    text: root.chat-status;
-                                    font-size: 11px;
-                                    color: Palette.muted;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                            }
-                            Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Palette.bg; }
-                        }
-
-                        // messages
-                        if root.chat-msgs.length == 0 : Rectangle {
-                            vertical-stretch: 1;
-                            background: Palette.surface;
-
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 8px;
-                                padding: 24px;
-                                Text {
-                                    text: root.en ? "Start a conversation" : "开始新的对话";
-                                    font-size: 18px;
-                                    font-weight: 600;
-                                    color: Palette.textSub;
-                                    horizontal-alignment: center;
-                                }
-                                Text {
-                                    text: root.en ? "Pick a model above and send a message. Everything stays local." : "选择上方模型后发送消息，所有推理都在本机完成。";
-                                    font-size: 12px;
-                                    color: Palette.muted;
-                                    horizontal-alignment: center;
-                                    wrap: TextWrap.word-wrap;
-                                }
-                            }
-                        }
-
-                        if root.chat-msgs.length > 0 : ScrollView {
-                            vertical-stretch: 1;
-                            width: parent.width;
-                            VerticalLayout {
-                                width: parent.width;
-                                padding-left: 26px;
-                                padding-right: 26px;
-                                padding-top: 18px;
-                                padding-bottom: 18px;
-                                spacing: 14px;
-                                for msg in root.chat-msgs : HorizontalLayout {
-                                    height: bubble.height;
-                                    vertical-stretch: 0;
-                                    alignment: msg.role == "user" ? end : start;
-                                    bubble := Rectangle {
-                                        width: min(parent.width * 0.74, min(680px, max(130px, msg.chars * 15px + 34px)));
-                                        height: bubble-body.preferred-height + 2px;
-                                        border-radius: 14px;
-                                        background: msg.role == "user" ? Palette.ink : Palette.surface;
-                                        border-width: msg.role == "user" ? 0px : 1px;
-                                        border-color: Palette.border;
-                                        bubble-body := VerticalLayout {
-                                            padding-left: 14px;
-                                            padding-right: 14px;
-                                            padding-top: 10px;
-                                            padding-bottom: 11px;
-                                            spacing: 4px;
-                                            alignment: start;
-                                            Text {
-                                                text: msg.role == "user" ? (root.en ? "You" : "你") : (root.en ? "Model" : "模型");
-                                                font-size: 10px;
-                                                font-weight: 600;
-                                                color: msg.role == "user" ? Palette.faint : Palette.muted;
-                                            }
-                                            Text {
-                                                text: msg.content;
-                                                font-size: 13px;
-                                                color: msg.role == "user" ? Palette.onInk : Palette.text;
-                                                wrap: TextWrap.word-wrap;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // composer
-                        Rectangle {
-                            height: 136px;
-                            background: Palette.surface;
-                            Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Palette.bg; }
-                            VerticalLayout {
-                                padding-left: 24px;
-                                padding-right: 24px;
-                                padding-top: 12px;
-                                padding-bottom: 12px;
-                                spacing: 8px;
-
-                                Rectangle {
-                                    vertical-stretch: 1;
-                                    border-radius: 13px;
-                                    background: Palette.surface;
-                                    border-width: 1px;
-                                    border-color: Palette.border;
-
-                                    SoftArea {
-                                        x: 2px;
-                                        y: 2px;
-                                        width: parent.width - 4px;
-                                        height: parent.height - 4px;
-                                        flat: true;
-                                        text <=> root.chat-input;
-                                        placeholder-text: root.en ? "Message the selected model…" : "给所选模型发消息…";
-                                        font-size: 13px;
-                                        font-family: "Microsoft YaHei UI";
-                                    }
-                                }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    cross-axis-alignment: center;
-                                    Text {
-                                        text: root.en ? "Ollama chat · local" : "Ollama 对话 · 本地";
-                                        font-size: 10px;
-                                        color: Palette.muted;
-                                        vertical-alignment: center;
-                                        horizontal-stretch: 1;
-                                    }
-                                    if root.chat-busy : Btn { label: root.en ? "Stop" : "停止"; small: true; danger: true; clicked => { root.chat-stop(); } }
-                                    Btn { label: root.en ? "Send" : "发送"; primary: true; small: true; active: !root.chat-busy && root.chat-models.length > 0; clicked => { root.chat-dropdown-open = false; root.chat-send(); } }
-                                }
-                            }
-                        }
-                    }
+                if root.page == 1 : PageChat {
+    chat-busy <=> root.chat-busy;
+    chat-clear() => { root.chat-clear(); }
+    chat-dropdown-open <=> root.chat-dropdown-open;
+    chat-input <=> root.chat-input;
+    chat-model-index <=> root.chat-model-index;
+    chat-models <=> root.chat-models;
+    chat-msgs <=> root.chat-msgs;
+    chat-send() => { root.chat-send(); }
+    chat-status <=> root.chat-status;
+    chat-stop() => { root.chat-stop(); }
+    en <=> root.en;
                 }
 
                 // ---------- SERVICE (page 2) ----------
-                if root.page == 2 : Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    background: Palette.surface;
-
-                    VerticalLayout {
-                        spacing: 0px;
-                        Rectangle {
-                            height: 76px;
-                            background: Palette.surface;
-                            HorizontalLayout {
-                                padding-left: 28px;
-                                padding-right: 24px;
-                                spacing: 12px;
-                                cross-axis-alignment: center;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 3px;
-                                    alignment: center;
-                                    Text { text: root.en ? "Service" : "服务"; font-size: 24px; font-weight: 700; color: Palette.text; }
-                                    Text { text: root.en ? "Background service control and startup options." : "后台 Ollama 服务的运行状态与启动选项。"; font-size: 11px; color: Palette.muted; }
-                                }
-                                StatusPill {
-                                    label: root.status-online ? (root.en ? "Online" : "在线") : (root.en ? "Offline" : "未连接");
-                                    positive: root.status-online;
-                                }
-                            }
-                        }
-                        ScrollView {
-                            vertical-stretch: 1;
-                            width: parent.width;
-                            VerticalLayout {
-                                width: parent.width;
-                                padding-left: 28px;
-                                padding-right: 28px;
-                                padding-top: 4px;
-                                padding-bottom: 28px;
-                                spacing: 16px;
-                                alignment: start;
-
-                                // status card
-                                CardBox {
-                                    height: svc-status.preferred-height + 2px;
-                                    svc-status := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Service status" : "服务状态"; }
-                                        VerticalLayout {
-                                            spacing: 1px;
-                                            KvRow { k: root.en ? "Status" : "状态"; v: root.status-online ? (root.en ? "Running" : "运行中") : (root.en ? "Offline" : "未连接"); }
-                                            KvRow { k: root.en ? "Version" : "版本"; v: root.svc-version; }
-                                            KvRow { k: root.en ? "API base" : "接口地址"; v: root.svc-base; }
-                                            KvRow { k: root.en ? "Ollama exe" : "Ollama 程序"; v: root.svc-exe; }
-                                            KvRow { k: "PID"; v: root.svc-pid; }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.en ? "Start Ollama" : "启动 Ollama"; primary: true; active: !root.svc-busy; clicked => { root.svc-start(); } }
-                                            Btn { label: root.en ? "Restart Ollama" : "重启 Ollama"; active: !root.svc-busy; clicked => { root.svc-restart(); } }
-                                            Btn { label: root.en ? "Stop Ollama" : "停止 Ollama"; danger: true; active: !root.svc-busy; clicked => { root.svc-stop(); } }
-                                        }
-                                        if root.svc-task != "" : Text {
-                                            text: root.svc-task;
-                                            font-size: 12px;
-                                            color: Palette.warn;
-                                            wrap: TextWrap.word-wrap;
-                                        }
-                                    }
-                                }
-
-                                // startup card
-                                CardBox {
-                                    height: svc-startup.preferred-height + 2px;
-                                    svc-startup := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Startup" : "启动方式与自启"; }
-
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            cross-axis-alignment: center;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 2px;
-                                                Text { text: root.en ? "Start Ollama when panel opens" : "打开面板时自动启动 Ollama"; font-size: 12px; color: Palette.text; }
-                                                Text { text: root.en ? "Runs hidden in the background; reuses an already running service." : "在后台静默启动，不弹出任何窗口；服务已在线时直接复用。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
-                                            }
-                                            PillSwitch { checked <=> root.auto-start-open; toggled(v) => { root.auto-start-open-toggle(v); } }
-                                        }
-                                        Rectangle { height: 1px; background: Palette.bg; }
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            cross-axis-alignment: center;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 2px;
-                                                Text { text: root.en ? "Stop Ollama when panel closes" : "关闭面板时关闭 Ollama 服务"; font-size: 12px; color: Palette.text; }
-                                                Text { text: root.en ? "On: closing the panel also stops the background Ollama service. Off: the service keeps running." : "开：关掉面板时一并停掉后台 Ollama 服务；关：服务继续在后台跑。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
-                                            }
-                                            PillSwitch { checked <=> root.stop-engine-on-close; toggled(v) => { root.stop-on-close-toggle(v); } }
-                                        }
-                                        Rectangle { height: 1px; background: Palette.bg; }
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            cross-axis-alignment: center;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 2px;
-                                                Text { text: root.en ? "Start with Windows" : "开机自启"; font-size: 12px; color: Palette.text; }
-                                                Text { text: root.en ? "Opens this panel at sign-in and starts Ollama in the background." : "登录 Windows 时打开控制面板，并自动在后台启动 Ollama 服务。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
-                                            }
-                                            PillSwitch { checked <=> root.autostart; toggled(v) => { root.svc-autostart-toggle(v); } }
-                                        }
-                                    }
-                                }
-
-                            }
-                        }
-                    }
+                if root.page == 2 : PageService {
+    auto-start-open <=> root.auto-start-open;
+    auto-start-open-toggle(a0) => { root.auto-start-open-toggle(a0); }
+    autostart <=> root.autostart;
+    autostart-minimized <=> root.autostart-minimized;
+    en <=> root.en;
+    lan-url <=> root.lan-url;
+    running-unload(a0) => { root.running-unload(a0); }
+    set-busy <=> root.set-busy;
+    set-host <=> root.set-host;
+    set-lan <=> root.set-lan;
+    set-port <=> root.set-port;
+    settings-lan-toggle(a0) => { root.settings-lan-toggle(a0); }
+    settings-save-port() => { root.settings-save-port(); }
+    status-online <=> root.status-online;
+    stop-engine-on-close <=> root.stop-engine-on-close;
+    stop-on-close-toggle(a0) => { root.stop-on-close-toggle(a0); }
+    svc-autostart-minimized-toggle(a0) => { root.svc-autostart-minimized-toggle(a0); }
+    svc-autostart-toggle(a0) => { root.svc-autostart-toggle(a0); }
+    svc-base <=> root.svc-base;
+    svc-busy <=> root.svc-busy;
+    svc-exe <=> root.svc-exe;
+    svc-pid <=> root.svc-pid;
+    svc-restart() => { root.svc-restart(); }
+    svc-running <=> root.svc-running;
+    svc-start() => { root.svc-start(); }
+    svc-stop() => { root.svc-stop(); }
+    svc-task <=> root.svc-task;
+    svc-unload-all() => { root.svc-unload-all(); }
+    svc-version <=> root.svc-version;
                 }
 
                 // ---------- SETTINGS (page 3) ----------
-                if root.page == 3 : Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    background: Palette.surface;
-
-                    VerticalLayout {
-                        spacing: 0px;
-                        Rectangle {
-                            height: 76px;
-                            background: Palette.surface;
-                            HorizontalLayout {
-                                padding-left: 28px;
-                                padding-right: 24px;
-                                spacing: 12px;
-                                cross-axis-alignment: center;
-                                VerticalLayout {
-                                    spacing: 3px;
-                                    alignment: center;
-                                    Text { text: root.en ? "Settings" : "全局设置"; font-size: 24px; font-weight: 700; color: Palette.text; }
-                                    Text { text: root.en ? "Connection, model storage, LAN access and inference options." : "连接、模型存放、局域网访问与推理加速。"; font-size: 11px; color: Palette.muted; }
-                                }
-                            }
-                        }
-                        ScrollView {
-                            vertical-stretch: 1;
-                            width: parent.width;
-                            VerticalLayout {
-                                width: parent.width;
-                                padding-left: 28px;
-                                padding-right: 28px;
-                                padding-top: 4px;
-                                padding-bottom: 28px;
-                                spacing: 16px;
-                                alignment: start;
-
-                                // connection + paths
-                                CardBox {
-                                    height: set-conn.preferred-height + 2px;
-                                    set-conn := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Connection & program" : "连接与程序位置"; }
-
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            FieldLabel { text: root.en ? "Port" : "端口"; }
-                                            SoftInput { width: 112px; height: 30px; text <=> root.set-port; font-size: 12px; font-family: "Consolas"; }
-                                            Btn { label: root.en ? "Apply port" : "换过去"; small: true; active: !root.set-busy; clicked => { root.settings-save-port(); } }
-                                            Text { text: root.set-host; font-size: 11px; font-family: "Consolas"; color: Palette.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                        }
-                                        HintText { text: root.en ? "Port range 1025–65535 and must be free. Ollama restarts automatically; failures roll back." : "端口范围 1025–65535，且不能被占用；切换会重启 Ollama，失败自动还原。"; }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            FieldLabel { text: root.en ? "Ollama exe" : "Ollama 程序"; }
-                                            SoftInput {
-                                                horizontal-stretch: 1;
-                                                height: 30px;
-                                                text <=> root.set-exe;
-                                                placeholder-text: root.en ? "Auto-detect or enter full path" : "自动查找，也可填完整路径";
-                                                font-size: 12px;
-                                                font-family: "Consolas";
-                                            }
-                                            Btn { label: root.en ? "Browse" : "浏览"; small: true; clicked => { root.settings-browse-exe(); } }
-                                            Btn { label: root.en ? "Remember" : "记住"; small: true; clicked => { root.settings-save-exe(); } }
-                                        }
-                                    }
-                                }
-
-                                // model storage
-                                CardBox {
-                                    height: set-storage.preferred-height + 2px;
-                                    set-storage := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Model storage" : "模型存放"; }
-                                        Rectangle {
-                                            background: Palette.surface;
-                                            border-width: 1px;
-                                            border-color: Palette.border;
-                                            border-radius: 9px;
-                                            height: storage-info.preferred-height + 18px;
-                                            storage-info := Text {
-                                                x: 11px;
-                                                y: 8px;
-                                                width: parent.width - 22px;
-                                                text: root.set-models-info;
-                                                font-size: 11px;
-                                                color: Palette.textSub;
-                                                wrap: TextWrap.word-wrap;
-                                            }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            SoftInput {
-                                                horizontal-stretch: 1;
-                                                height: 30px;
-                                                text <=> root.set-models-dir;
-                                                placeholder-text: root.en ? "<program folder>\\models" : "<程序目录>\\models";
-                                                font-size: 12px;
-                                                font-family: "Consolas";
-                                            }
-                                            Btn { label: root.en ? "Browse" : "浏览"; small: true; clicked => { root.settings-browse-dir(); } }
-                                            Btn { label: root.en ? "Open" : "打开"; small: true; clicked => { root.settings-open-dir(); } }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.en ? "Move models there" : "搬过去"; small: true; active: !root.set-busy; clicked => { root.settings-apply-dir(true); } }
-                                            Btn { label: root.en ? "Change path only" : "只改路径"; small: true; active: !root.set-busy; clicked => { root.settings-apply-dir(false); } }
-                                        }
-                                        HintText { text: root.en ? "Default is <program folder>\\models, so removing the program folder removes models too. Moving copies first, verifies file counts and keeps the old folder." : "默认存放在程序目录里的 models 文件夹，删程序文件夹即一并清掉。搬过去会先复制并核对文件数，旧文件夹原封不动；只改路径不复制文件。"; }
-                                        if root.set-task != "" : Text { text: root.set-task; font-size: 12px; color: Palette.warn; wrap: TextWrap.word-wrap; }
-                                    }
-                                }
-
-                                // LAN
-                                CardBox {
-                                    height: set-lan-card.preferred-height + 2px;
-                                    set-lan-card := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "LAN access" : "局域网访问"; }
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            cross-axis-alignment: center;
-                                            Text { text: root.en ? "Allow devices on the same Wi-Fi" : "允许局域网里的手机访问"; font-size: 12px; color: Palette.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                            PillSwitch { checked <=> root.set-lan; toggled(v) => { root.settings-lan-toggle(v); } }
-                                        }
-                                        if root.lan-url != "" : Rectangle {
-                                            background: Palette.surface;
-                                            border-width: 1px;
-                                            border-color: Palette.border;
-                                            border-radius: 9px;
-                                            height: lan-box.preferred-height + 20px;
-                                            lan-box := VerticalLayout {
-                                                x: 11px;
-                                                y: 10px;
-                                                width: parent.width - 22px;
-                                                spacing: 4px;
-                                                Text { text: root.en ? "Use this on your phone" : "手机填这个地址"; font-size: 11px; font-weight: 600; color: Palette.textSub; }
-                                                Text { text: root.lan-url; font-size: 12px; font-family: "Consolas"; color: Palette.text; wrap: TextWrap.word-wrap; }
-                                            }
-                                        }
-                                        HintText { text: root.en ? "No password: any device on the same LAN segment can call, delete or pull models. When enabling, Windows firewall only allows your local subnet (requires administrator approval). Enable only on trusted Wi-Fi and turn it off afterwards." : "没有密码：同一网段下任何设备都能调用、删除或下载模型。开启时只放行本机所在网段，需要管理员批准防火墙规则；请只在可信网络开启，用完关掉。"; }
-                                    }
-                                }
-
-                                // inference
-                                CardBox {
-                                    height: set-accel.preferred-height + 2px;
-                                    set-accel := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Inference acceleration" : "缓存与加速"; }
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            FieldLabel { text: "KV cache"; }
-                                            Chip { label: "f16"; selected: root.set-kv == "f16"; clicked => { root.settings-kv-select("f16"); } }
-                                            Chip { label: "q8_0"; selected: root.set-kv == "q8_0"; clicked => { root.settings-kv-select("q8_0"); } }
-                                            Chip { label: "q4_0"; selected: root.set-kv == "q4_0"; clicked => { root.settings-kv-select("q4_0"); } }
-                                        }
-                                        HintText { text: root.en ? "q8_0 saves roughly half; q4_0 saves ~75% and can hurt quality. Non-f16 turns Flash Attention on automatically." : "q8_0 大约省一半，q4_0 省四分之三但容易答不准。选非 f16 会自动打开 Flash Attention。"; }
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            FieldLabel { text: "Flash Attention"; }
-                                            Chip { label: root.en ? "Off (f16)" : "关 (f16)"; selected: root.set-fa == "0"; clicked => { root.settings-fa-select("0"); } }
-                                            Chip { label: root.en ? "On" : "开"; selected: root.set-fa == "1"; clicked => { root.settings-fa-select("1"); } }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            FieldLabel { text: root.en ? "Parallel requests" : "同时处理请求"; }
-                                            Chip { label: "1"; selected: root.set-parallel == "1"; clicked => { root.settings-parallel-select("1"); } }
-                                            Chip { label: "2"; selected: root.set-parallel == "2"; clicked => { root.settings-parallel-select("2"); } }
-                                            Chip { label: "4"; selected: root.set-parallel == "4"; clicked => { root.settings-parallel-select("4"); } }
-                                            Chip { label: "8"; selected: root.set-parallel == "8"; clicked => { root.settings-parallel-select("8"); } }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            FieldLabel { text: root.en ? "Loaded models" : "同时驻留模型"; }
-                                            Chip { label: "1"; selected: root.set-maxloaded == "1"; clicked => { root.settings-maxloaded-select("1"); } }
-                                            Chip { label: "2"; selected: root.set-maxloaded == "2"; clicked => { root.settings-maxloaded-select("2"); } }
-                                            Chip { label: "3"; selected: root.set-maxloaded == "3"; clicked => { root.settings-maxloaded-select("3"); } }
-                                            Chip { label: "4"; selected: root.set-maxloaded == "4"; clicked => { root.settings-maxloaded-select("4"); } }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            cross-axis-alignment: center;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 2px;
-                                                Text { text: root.en ? "Minimize to tray on close" : "关闭窗口时最小化到系统托盘"; font-size: 12px; color: Palette.text; }
-                                                Text { text: root.en ? "The close button hides the panel into the tray; right-click the tray icon to show it, start/stop Ollama or exit." : "点关闭按钮只隐藏到托盘；右键托盘图标可显示面板、启动/停止 Ollama 或退出。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
-                                            }
-                                            PillSwitch { checked <=> root.tray-on-close; toggled(v) => { root.settings-tray-on-close-toggle(v); } }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 10px;
-                                            cross-axis-alignment: center;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 2px;
-                                                Text { text: root.en ? "Detailed engine log (OLLAMA_DEBUG=1)" : "引擎详细日志（OLLAMA_DEBUG=1）"; font-size: 12px; color: Palette.text; }
-                                                Text { text: root.en ? "Writes verbose Ollama output to data\\logs\\engine.log. Takes effect after restarting Ollama." : "把更详细的 Ollama 输出写进 data\\logs\\engine.log，改完会自动重启 Ollama。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
-                                            }
-                                            PillSwitch { checked <=> root.debug-log; toggled(v) => { root.settings-debug-log-toggle(v); } }
-                                        }
-                                        HintText { text: root.en ? "Service-level options take effect after restarting Ollama." : "这些服务级设置改完需要重启 Ollama 才生效。"; }
-                                    }
-                                }
-
-                                // env
-                                CardBox {
-                                    height: set-env.preferred-height + 2px;
-                                    set-env := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Service environment variables (KEY=VALUE)" : "服务环境变量（KEY=VALUE）"; }
-                                        SoftArea {
-                                            height: 94px;
-                                            text <=> root.set-env-text;
-                                            placeholder-text: "OLLAMA_DEBUG=1";
-                                            font-size: 12px;
-                                            font-family: "Consolas";
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.en ? "Save env & restart" : "保存并重启 Ollama"; primary: true; small: true; active: !root.set-busy; clicked => { root.settings-env-save(); } }
-                                            Btn { label: root.en ? "Restart Ollama" : "重启 Ollama"; small: true; active: !root.set-busy; clicked => { root.settings-restart(); } }
-                                            Btn { label: root.en ? "Download folder" : "下载目录"; small: true; clicked => { root.settings-download-dir-browse(); } }
-                                        }
-                                        Text { text: root.set-download-dir; font-size: 11px; font-family: "Consolas"; color: Palette.muted; wrap: TextWrap.word-wrap; }
-                                    }
-                                }
-
-                                // config backup
-                                CardBox {
-                                    height: set-backup.preferred-height + 2px;
-                                    set-backup := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Configuration backup" : "配置备份"; }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.en ? "Export settings" : "导出配置"; small: true; active: !root.set-busy; clicked => { root.settings-export-config(); } }
-                                            Btn { label: root.en ? "Import settings" : "导入配置"; small: true; active: !root.set-busy; clicked => { root.settings-import-config(); } }
-                                        }
-                                        HintText { text: root.en ? "Exports data\\settings.json (port, paths, per-model parameters, env). Importing applies it and restarts Ollama; on failure the old settings are restored." : "导出 data\\settings.json（端口、路径、每个模型的参数、环境变量）。导入后立即应用并重启 Ollama，失败会自动还原为原配置。"; }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if root.page == 3 : PageSettings {
+    en <=> root.en;
+    set-busy <=> root.set-busy;
+    set-env-text <=> root.set-env-text;
+    set-fa <=> root.set-fa;
+    set-kv <=> root.set-kv;
+    set-maxloaded <=> root.set-maxloaded;
+    set-models-dir <=> root.set-models-dir;
+    set-models-info <=> root.set-models-info;
+    set-parallel <=> root.set-parallel;
+    set-task <=> root.set-task;
+    settings-apply-dir(a0) => { root.settings-apply-dir(a0); }
+    settings-browse-dir() => { root.settings-browse-dir(); }
+    settings-env-save() => { root.settings-env-save(); }
+    settings-fa-select(a0) => { root.settings-fa-select(a0); }
+    settings-kv-select(a0) => { root.settings-kv-select(a0); }
+    settings-maxloaded-select(a0) => { root.settings-maxloaded-select(a0); }
+    settings-open-dir() => { root.settings-open-dir(); }
+    settings-parallel-select(a0) => { root.settings-parallel-select(a0); }
+    settings-restart() => { root.settings-restart(); }
                 }
 
                 // ---------- LOGS (page 4) ----------
-                if root.page == 4 : Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    background: Palette.surface;
-
-                    VerticalLayout {
-                        spacing: 0px;
-                        Rectangle {
-                            height: 76px;
-                            background: Palette.surface;
-                            HorizontalLayout {
-                                padding-left: 28px;
-                                padding-right: 24px;
-                                spacing: 8px;
-                                cross-axis-alignment: center;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 3px;
-                                    alignment: center;
-                                    Text { text: root.en ? "Logs" : "日志"; font-size: 24px; font-weight: 700; color: Palette.text; }
-                                    Text { text: root.log-meta; font-size: 11px; font-family: "Consolas"; color: Palette.muted; overflow: elide; }
-                                }
-                                Btn { label: root.en ? "Refresh" : "刷新"; small: true; clicked => { root.logs-refresh(); } }
-                                Btn { label: root.en ? "Export" : "导出"; small: true; clicked => { root.logs-export(); } }
-                                Btn { label: root.en ? "Open folder" : "打开目录"; small: true; clicked => { root.logs-open-dir(); } }
-                            }
-                        }
-                        Rectangle {
-                            vertical-stretch: 1;
-                            background: transparent;
-                            Rectangle {
-                                x: 28px;
-                                y: 2px;
-                                width: parent.width - 56px;
-                                height: parent.height - 26px;
-                                background: Palette.ink;
-                                border-width: 1px;
-                                border-color: Palette.borderStrong;
-                                border-radius: 12px;
-                                clip: true;
-
-                                log-sv := ScrollView {
-                                    x: 1px;
-                                    y: 1px;
-                                    width: parent.width - 2px;
-                                    height: parent.height - 2px;
-                                    content-width: self.visible-width;
-                                    content-height: max(self.visible-height, log-input.preferred-height + 24px);
-                                    log-input := TextInput {
-                                        x: 14px;
-                                        y: 12px;
-                                        width: max(1px, log-sv.visible-width - 28px);
-                                        single-line: false;
-                                        wrap: TextWrap.word-wrap;
-                                        read-only: true;
-                                        text: root.log-text;
-                                        font-size: 12px;
-                                        font-family: "Consolas";
-                                        color: Palette.muted;
-                                        selection-background-color: Palette.selection;
-                                        selection-foreground-color: #FFFFFF;
-                                        accessible-role: none;
-                                    }
-                                }
-                                if root.log-text == "" : Text {
-                                    text: root.en ? "No log output yet." : "暂无日志输出";
-                                    font-size: 12px;
-                                    color: Palette.muted;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-                    }
+                if root.page == 4 : PageLogs {
+    debug-log <=> root.debug-log;
+    en <=> root.en;
+    log-meta <=> root.log-meta;
+    log-text <=> root.log-text;
+    logs-export() => { root.logs-export(); }
+    logs-open-dir() => { root.logs-open-dir(); }
+    logs-refresh() => { root.logs-refresh(); }
+    settings-debug-log-toggle(a0) => { root.settings-debug-log-toggle(a0); }
                 }
 
                 // ---------- ENGINE (page 5) ----------
-                if root.page == 5 : Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    background: Palette.surface;
-
-                    VerticalLayout {
-                        spacing: 0px;
-                        Rectangle {
-                            height: 76px;
-                            background: Palette.surface;
-                            HorizontalLayout {
-                                padding-left: 28px;
-                                padding-right: 24px;
-                                spacing: 12px;
-                                cross-axis-alignment: center;
-                                VerticalLayout {
-                                    spacing: 3px;
-                                    alignment: center;
-                                    Text { text: root.en ? "Engine" : "引擎"; font-size: 24px; font-weight: 700; color: Palette.text; }
-                                    Text { text: root.en ? "Bundled Ollama runtime and official updates." : "内置 Ollama 运行时与官方版本更新。"; font-size: 11px; color: Palette.muted; }
-                                }
-                            }
-                        }
-                        ScrollView {
-                            vertical-stretch: 1;
-                            width: parent.width;
-                            VerticalLayout {
-                                width: parent.width;
-                                padding-left: 28px;
-                                padding-right: 28px;
-                                padding-top: 4px;
-                                padding-bottom: 28px;
-                                spacing: 16px;
-                                alignment: start;
-
-                                CardBox {
-                                    height: eng-card.preferred-height + 2px;
-                                    eng-card := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Bundled Ollama engine" : "内置 Ollama 引擎"; }
-                                        VerticalLayout {
-                                            spacing: 1px;
-                                            KvRow { k: root.en ? "Bundled" : "内置引擎"; v: root.engine-bundled ? (root.en ? "Yes" : "是") : (root.en ? "No" : "否"); }
-                                            KvRow { k: root.en ? "Version" : "版本"; v: root.engine-version; }
-                                            KvRow { k: root.en ? "Engine exe" : "引擎程序"; v: root.engine-exe; }
-                                            KvRow { k: root.en ? "Engine dir" : "引擎目录"; v: root.engine-dir; }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.en ? "Check latest" : "检查官方最新版"; small: true; active: !root.engine-busy && !root.engine-checking; clicked => { root.engine-check(); } }
-                                            Btn { label: root.en ? "Release page" : "打开发布页"; small: true; clicked => { root.engine-open-release(); } }
-                                            if root.engine-busy : Btn { label: root.en ? "Cancel" : "取消"; small: true; danger: true; clicked => { root.engine-update-cancel(); } }
-                                        }
-                                        if root.engine-latest != "—" : Text {
-                                            text: (root.en ? "Official latest: " : "官方最新：") + root.engine-latest;
-                                            font-size: 12px;
-                                            color: Palette.textSub;
-                                        }
-                                        if root.engine-busy : Rectangle {
-                                            height: 8px;
-                                            border-radius: 4px;
-                                            background: Palette.surfaceAlt;
-                                            Rectangle {
-                                                x: 0px;
-                                                y: 0px;
-                                                height: parent.height;
-                                                border-radius: 4px;
-                                                width: max(0px, parent.width * clamp(root.engine-progress, 0.0, 1.0));
-                                                background: Palette.accent;
-                                            }
-                                        }
-                                        if root.engine-update-msg != "" : Text {
-                                            text: root.engine-update-msg;
-                                            font-size: 12px;
-                                            color: Palette.muted;
-                                            wrap: TextWrap.word-wrap;
-                                        }
-                                        HintText { text: root.en ? "The portable bundle keeps the official Ollama engine (CPU + Vulkan slim build) and follows official releases with SHA-256 verification, atomic switch and rollback." : "便携包内置官方 Ollama 引擎（CPU + Vulkan 混合精简版），跟随官方发布更新，带 SHA-256 校验、原子切换与失败回滚，不修改官方引擎本体。"; }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.en ? "Download & update engine" : "下载并更新引擎"; primary: true; active: root.engine-bundled && !root.engine-busy && !root.engine-checking; clicked => { root.engine-update-start(); } }
-                                        }
-                                    }
-                                }
-
-                                CardBox {
-                                    height: panel-card.preferred-height + 2px;
-                                    panel-card := VerticalLayout {
-                                        padding-left: 18px;
-                                        padding-right: 18px;
-                                        padding-top: 14px;
-                                        padding-bottom: 14px;
-                                        spacing: 10px;
-                                        alignment: start;
-                                        SectionHead { text: root.en ? "Panel updates" : "面板更新"; }
-                                        VerticalLayout {
-                                            spacing: 1px;
-                                            KvRow { k: root.en ? "Current version" : "当前版本"; v: root.panel-version; }
-                                            KvRow { k: root.en ? "Update channel" : "更新渠道"; v: root.panel-channel; }
-                                            KvRow { k: root.en ? "Latest version" : "最新版本"; v: root.panel-latest; }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.panel-checking ? (root.en ? "Checking…" : "检查中…") : (root.en ? "Check panel updates" : "检查面板更新"); small: true; active: !root.panel-busy && !root.panel-checking; clicked => { root.panel-check(); } }
-                                            Btn { label: root.en ? "Release page" : "打开发布页"; small: true; active: !root.panel-busy; clicked => { root.panel-open-release(); } }
-                                            if root.panel-busy : Btn { label: root.en ? "Cancel" : "取消"; small: true; danger: true; clicked => { root.panel-update-cancel(); } }
-                                        }
-                                        if root.panel-busy : Rectangle {
-                                            height: 8px;
-                                            border-radius: 4px;
-                                            background: Palette.surfaceAlt;
-                                            Rectangle {
-                                                x: 0px;
-                                                y: 0px;
-                                                height: parent.height;
-                                                border-radius: 4px;
-                                                width: max(0px, parent.width * clamp(root.panel-progress, 0.0, 1.0));
-                                                background: Palette.accent;
-                                            }
-                                        }
-                                        if root.panel-msg != "" : Text {
-                                            text: root.panel-msg;
-                                            font-size: 12px;
-                                            color: Palette.muted;
-                                            wrap: TextWrap.word-wrap;
-                                        }
-                                        if root.panel-has-update && root.panel-has-asset : HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            Btn { label: root.en ? "Download & run installer" : "下载并运行安装程序"; primary: true; active: !root.panel-busy && !root.panel-checking; clicked => { root.panel-update-start(); } }
-                                        }
-                                        HintText { text: root.en ? "The panel checks this project's GitHub Releases for its own updates. It downloads the installer matching this edition, verifies SHA-256 and then launches the setup wizard." : "面板会从本项目的 GitHub Releases 检查自身更新：按当前版本（CPU / NVIDIA / AMD）匹配安装程序，下载并校验 SHA-256 后启动安装向导。"; }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if root.page == 5 : PageEngine {
+    en <=> root.en;
+    engine-bundled <=> root.engine-bundled;
+    engine-busy <=> root.engine-busy;
+    engine-check() => { root.engine-check(); }
+    engine-checking <=> root.engine-checking;
+    engine-dir <=> root.engine-dir;
+    engine-exe <=> root.engine-exe;
+    engine-latest <=> root.engine-latest;
+    engine-open-release() => { root.engine-open-release(); }
+    engine-progress <=> root.engine-progress;
+    engine-update-cancel() => { root.engine-update-cancel(); }
+    engine-update-msg <=> root.engine-update-msg;
+    engine-update-start() => { root.engine-update-start(); }
+    engine-version <=> root.engine-version;
+    set-exe <=> root.set-exe;
+    settings-browse-exe() => { root.settings-browse-exe(); }
+    settings-save-exe() => { root.settings-save-exe(); }
+                }
+                // ---------- PANEL (page 6) ----------
+                if root.page == 6 : PagePanel {
+    en <=> root.en;
+    panel-busy <=> root.panel-busy;
+    panel-channel <=> root.panel-channel;
+    panel-check() => { root.panel-check(); }
+    panel-checking <=> root.panel-checking;
+    panel-has-asset <=> root.panel-has-asset;
+    panel-has-update <=> root.panel-has-update;
+    panel-latest <=> root.panel-latest;
+    panel-msg <=> root.panel-msg;
+    panel-open-release() => { root.panel-open-release(); }
+    panel-progress <=> root.panel-progress;
+    panel-update-cancel() => { root.panel-update-cancel(); }
+    panel-update-start() => { root.panel-update-start(); }
+    panel-version <=> root.panel-version;
+    set-busy <=> root.set-busy;
+    set-download-dir <=> root.set-download-dir;
+    settings-download-dir-browse() => { root.settings-download-dir-browse(); }
+    settings-export-config() => { root.settings-export-config(); }
+    settings-import-config() => { root.settings-import-config(); }
+    settings-tray-on-close-toggle(a0) => { root.settings-tray-on-close-toggle(a0); }
+    tray-on-close <=> root.tray-on-close;
                 }
             }
 
@@ -2309,6 +665,81 @@ export component AppWindow inherits Window {
                     color: root.notice != "" ? Palette.textSub : Palette.muted;
                     vertical-alignment: center;
                     overflow: elide;
+                }
+            }
+        }
+    }
+
+    // ===================== FIRST-RUN ONBOARDING =====================
+    if root.onboard-show && root.dialog-kind == 0 : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #660D1117;
+        TouchArea { }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 640px;
+            height: ob-content.preferred-height + 2px;
+            background: Palette.surface;
+            border-radius: 18px;
+            border-width: 1px;
+            border-color: Palette.border;
+            drop-shadow-blur: 30px;
+            drop-shadow-offset-y: 10px;
+            drop-shadow-color: #33000000;
+
+            ob-content := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                alignment: start;
+
+                Text { text: root.en ? "Welcome to Ollama Control Panel" : "欢迎使用 Ollama 控制面板"; font-size: 18px; font-weight: 700; color: Palette.text; }
+                Text { text: root.en ? "Three quick steps to get your first local chat going." : "三步就能开始本地对话，不用开黑框、不用敲命令。"; font-size: 12px; color: Palette.muted; }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    cross-axis-alignment: start;
+                    Rectangle { width: 24px; height: 24px; border-radius: 12px; background: Palette.accent; Text { text: "1"; font-size: 12px; font-weight: 700; color: Palette.onInk; horizontal-alignment: center; vertical-alignment: center; } }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 3px;
+                        Text { text: root.en ? "Service" : "服务：Ollama 已经帮你跑起来"; font-size: 13px; font-weight: 600; color: Palette.text; }
+                        Text { text: root.en ? "The panel starts the bundled Ollama in the background. The Service page shows status, port, startup behavior and loaded models." : "面板会自动在后台拉起内置 Ollama；「服务」页可以看状态、换端口、设开机自启、一键卸下已加载模型。"; font-size: 11px; color: Palette.textSub; wrap: TextWrap.word-wrap; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    cross-axis-alignment: start;
+                    Rectangle { width: 24px; height: 24px; border-radius: 12px; background: Palette.accent; Text { text: "2"; font-size: 12px; font-weight: 700; color: Palette.onInk; horizontal-alignment: center; vertical-alignment: center; } }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 3px;
+                        Text { text: root.en ? "Models" : "模型库：下载或导入一个模型"; font-size: 13px; font-weight: 600; color: Palette.text; }
+                        Text { text: root.en ? "Pull a model such as qwen3:0.6b, import a local GGUF, or scan the disk for existing models. Each model can be tuned and gets a one-click recommendation." : "可以下载模型（如 qwen3:0.6b）、导入 GGUF，或扫描磁盘导入本机已有模型；每个模型都能单独调参数并一键推荐档位。"; font-size: 11px; color: Palette.textSub; wrap: TextWrap.word-wrap; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    cross-axis-alignment: start;
+                    Rectangle { width: 24px; height: 24px; border-radius: 12px; background: Palette.accent; Text { text: "3"; font-size: 12px; font-weight: 700; color: Palette.onInk; horizontal-alignment: center; vertical-alignment: center; } }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 3px;
+                        Text { text: root.en ? "Chat" : "对话：选好模型就能直接聊"; font-size: 13px; font-weight: 600; color: Palette.text; }
+                        Text { text: root.en ? "Pick a model in Chat and start. Logs, engine updates and panel updates each live on their own page on the left." : "在「对话」页选模型就能直接聊；日志、引擎更新、面板更新都在左侧各自页面。"; font-size: 11px; color: Palette.textSub; wrap: TextWrap.word-wrap; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Btn { label: root.en ? "Open Models" : "先看看模型库"; primary: true; clicked => { root.onboard-close(0); } }
+                    Btn { label: root.en ? "Start using it" : "知道了，开始使用"; ghost: true; clicked => { root.onboard-close(-1); } }
                 }
             }
         }

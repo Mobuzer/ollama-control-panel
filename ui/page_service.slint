@@ -1,0 +1,265 @@
+//! PageService — 从 app.slint 拆出的页面组件。
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Btn, Chip, SoftInput, SoftArea, NavItem, PillSwitch, ThinBar, WinCtl, StatusPill, SectionHead, HintText, KvRow, FieldLabel, CardBox, InfoCard, Spark, ModelRow, RunRow, InfoRow, CapRow, ParamRow, RecTier, ScanRow, ChatMsg } from "widgets.slint";
+
+export component PageService inherits Rectangle {
+    in-out property <bool> auto-start-open: true;
+    in-out property <bool> autostart: false;
+    in-out property <bool> autostart-minimized: false;
+    in-out property <bool> en: false;
+    in-out property <string> lan-url: "";
+    in-out property <bool> set-busy: false;
+    in-out property <string> set-host: "";
+    in-out property <bool> set-lan: false;
+    in-out property <string> set-port: "";
+    in-out property <bool> status-online: false;
+    in-out property <bool> stop-engine-on-close: false;
+    in-out property <string> svc-base: "";
+    in-out property <bool> svc-busy: false;
+    in-out property <string> svc-exe: "";
+    in-out property <string> svc-pid: "—";
+    in-out property <[RunRow]> svc-running: [];
+    in-out property <string> svc-task: "";
+    in-out property <string> svc-version: "—";
+    callback auto-start-open-toggle(bool);
+    callback running-unload(string);
+    callback settings-lan-toggle(bool);
+    callback settings-save-port();
+    callback stop-on-close-toggle(bool);
+    callback svc-autostart-minimized-toggle(bool);
+    callback svc-autostart-toggle(bool);
+    callback svc-restart();
+    callback svc-start();
+    callback svc-stop();
+    callback svc-unload-all();
+
+    width: 100%;
+    height: 100%;
+                background: Palette.surface;
+
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 76px;
+                        background: Palette.surface;
+                        HorizontalLayout {
+                            padding-left: 28px;
+                            padding-right: 24px;
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                alignment: center;
+                                Text { text: root.en ? "Service" : "服务"; font-size: 24px; font-weight: 700; color: Palette.text; }
+                                Text { text: root.en ? "Background Ollama service status, startup behavior and network access." : "后台 Ollama 服务的运行状态、启动方式与网络访问。"; font-size: 11px; color: Palette.muted; }
+                            }
+                            StatusPill {
+                                label: root.status-online ? (root.en ? "Online" : "在线") : (root.en ? "Offline" : "未连接");
+                                positive: root.status-online;
+                            }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        width: parent.width;
+                        VerticalLayout {
+                            width: parent.width;
+                            padding-left: 28px;
+                            padding-right: 28px;
+                            padding-top: 4px;
+                            padding-bottom: 28px;
+                            spacing: 16px;
+                            alignment: start;
+
+                            // status card
+                            CardBox {
+                                height: svc-status.preferred-height + 2px;
+                                svc-status := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    SectionHead { text: root.en ? "Service status" : "服务状态"; }
+                                    VerticalLayout {
+                                        spacing: 1px;
+                                        KvRow { k: root.en ? "Status" : "状态"; v: root.status-online ? (root.en ? "Running" : "运行中") : (root.en ? "Offline" : "未连接"); }
+                                        KvRow { k: root.en ? "Version" : "版本"; v: root.svc-version; }
+                                        KvRow { k: root.en ? "API base" : "接口地址"; v: root.svc-base; }
+                                        KvRow { k: root.en ? "Ollama exe" : "Ollama 程序"; v: root.svc-exe; }
+                                        KvRow { k: "PID"; v: root.svc-pid; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        Btn { label: root.en ? "Start Ollama" : "启动 Ollama"; primary: true; active: !root.svc-busy; clicked => { root.svc-start(); } }
+                                        Btn { label: root.en ? "Restart Ollama" : "重启 Ollama"; active: !root.svc-busy; clicked => { root.svc-restart(); } }
+                                        Btn { label: root.en ? "Stop Ollama" : "停止 Ollama"; danger: true; active: !root.svc-busy; clicked => { root.svc-stop(); } }
+                                    }
+                                    if root.svc-task != "" : Text {
+                                        text: root.svc-task;
+                                        font-size: 12px;
+                                        color: Palette.warn;
+                                        wrap: TextWrap.word-wrap;
+                                    }
+                                }
+                            }
+
+                            // loaded models card
+                            CardBox {
+                                height: svc-loaded.preferred-height + 2px;
+                                svc-loaded := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        SectionHead { text: root.en ? "Loaded models" : "已加载模型"; }
+                                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                                        if root.svc-running.length > 0 : Btn { label: root.en ? "Unload all" : "全部卸载"; small: true; ghost: true; active: !root.svc-busy; clicked => { root.svc-unload-all(); } }
+                                    }
+                                    if root.svc-running.length == 0 : HintText { text: root.en ? "No model is loaded in memory right now." : "当前没有已载入显存 / 内存的模型。"; }
+                                    for r in root.svc-running : HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Palette.ok; }
+                                        Text { text: r.name; font-size: 12px; font-weight: 600; color: Palette.text; horizontal-stretch: 1; overflow: elide; }
+                                        Text { text: r.detail; font-size: 11px; color: Palette.muted; vertical-alignment: center; }
+                                        Btn { label: root.en ? "Unload" : "卸下"; small: true; ghost: true; active: !root.svc-busy; clicked => { root.running-unload(r.name); } }
+                                    }
+                                    if root.svc-running.length > 0 : HintText { text: root.en ? "Shows each model's own VRAM; unloading frees it immediately (keep_alive=0)." : "每个模型显示各自占用的显存；卸载会立刻释放（keep_alive=0）。"; }
+                                }
+                            }
+
+                            // startup card
+                            CardBox {
+                                height: svc-startup.preferred-height + 2px;
+                                svc-startup := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    SectionHead { text: root.en ? "Startup" : "启动方式与自启"; }
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text { text: root.en ? "Start Ollama when panel opens" : "打开面板时自动启动 Ollama"; font-size: 12px; color: Palette.text; }
+                                            Text { text: root.en ? "Runs hidden in the background; reuses an already running service." : "在后台静默启动，不弹出任何窗口；服务已在线时直接复用。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
+                                        }
+                                        PillSwitch { checked <=> root.auto-start-open; toggled(v) => { root.auto-start-open-toggle(v); } }
+                                    }
+                                    Rectangle { height: 1px; background: Palette.bg; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text { text: root.en ? "Stop Ollama when panel closes" : "关闭面板时关闭 Ollama 服务"; font-size: 12px; color: Palette.text; }
+                                            Text { text: root.en ? "On: closing the panel also stops the background Ollama service. Off: the service keeps running." : "开：关掉面板时一并停掉后台 Ollama 服务；关：服务继续在后台跑。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
+                                        }
+                                        PillSwitch { checked <=> root.stop-engine-on-close; toggled(v) => { root.stop-on-close-toggle(v); } }
+                                    }
+                                    Rectangle { height: 1px; background: Palette.bg; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text { text: root.en ? "Start with Windows" : "开机自启"; font-size: 12px; color: Palette.text; }
+                                            Text { text: root.en ? "Opens this panel at sign-in and starts Ollama in the background." : "登录 Windows 时打开控制面板，并自动在后台启动 Ollama 服务。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
+                                        }
+                                        PillSwitch { checked <=> root.autostart; toggled(v) => { root.svc-autostart-toggle(v); } }
+                                    }
+                                    if root.autostart : Rectangle { height: 1px; background: Palette.bg; }
+                                    if root.autostart : HorizontalLayout {
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text { text: root.en ? "Start minimized to tray at sign-in" : "启动时最小化到托盘"; font-size: 12px; color: Palette.text; }
+                                            Text { text: root.en ? "On: sign-in runs the panel silently in the tray (no window). Off: opens the window." : "开：开机登录后只在托盘静默运行，不弹出窗口；关：正常打开面板窗口。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
+                                        }
+                                        PillSwitch { checked <=> root.autostart-minimized; toggled(v) => { root.svc-autostart-minimized-toggle(v); } }
+                                    }
+                                }
+                            }
+
+                            // connection / port card
+                            CardBox {
+                                height: svc-conn.preferred-height + 2px;
+                                svc-conn := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    SectionHead { text: root.en ? "Connection & port" : "连接与端口"; }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        FieldLabel { text: root.en ? "Port" : "端口"; }
+                                        SoftInput { width: 112px; height: 30px; text <=> root.set-port; font-size: 12px; font-family: "Consolas"; }
+                                        Btn { label: root.en ? "Apply port" : "换过去"; small: true; active: !root.set-busy; clicked => { root.settings-save-port(); } }
+                                        Text { text: root.set-host; font-size: 11px; font-family: "Consolas"; color: Palette.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    }
+                                    HintText { text: root.en ? "Port range 1025–65535 and must be free. Ollama restarts automatically; failures roll back." : "端口范围 1025–65535，且不能被占用；切换会重启 Ollama，失败自动还原。"; }
+                                }
+                            }
+
+                            // LAN
+                            CardBox {
+                                height: set-lan-card.preferred-height + 2px;
+                                set-lan-card := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    SectionHead { text: root.en ? "LAN access" : "局域网访问"; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        Text { text: root.en ? "Allow devices on the same Wi-Fi" : "允许局域网里的手机访问"; font-size: 12px; color: Palette.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                        PillSwitch { checked <=> root.set-lan; toggled(v) => { root.settings-lan-toggle(v); } }
+                                    }
+                                    if root.lan-url != "" : Rectangle {
+                                        background: Palette.surface;
+                                        border-width: 1px;
+                                        border-color: Palette.border;
+                                        border-radius: 9px;
+                                        height: lan-box.preferred-height + 20px;
+                                        lan-box := VerticalLayout {
+                                            x: 11px;
+                                            y: 10px;
+                                            width: parent.width - 22px;
+                                            spacing: 4px;
+                                            Text { text: root.en ? "Use this on your phone" : "手机填这个地址"; font-size: 11px; font-weight: 600; color: Palette.textSub; }
+                                            Text { text: root.lan-url; font-size: 12px; font-family: "Consolas"; color: Palette.text; wrap: TextWrap.word-wrap; }
+                                        }
+                                    }
+                                    HintText { text: root.en ? "No password: any device on the same LAN segment can call, delete or pull models. When enabling, Windows firewall only allows your local subnet (requires administrator approval). Enable only on trusted Wi-Fi and turn it off afterwards." : "没有密码：同一网段下任何设备都能调用、删除或下载模型。开启时只放行本机所在网段，需要管理员批准防火墙规则；请只在可信网络开启，用完关掉。"; }
+                                }
+                            }
+
+                        }
+                    }
+                }
+}

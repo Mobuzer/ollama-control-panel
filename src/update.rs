@@ -178,8 +178,9 @@ fn check_latest_api(agent: &ureq::Agent, repo: &str, suffix: &str, en: bool) -> 
 }
 
 /// Find matching installer link in GitHub's expanded-assets HTML fragment.
-fn find_release_asset(html: &str, tag: &str, suffix: &str) -> Option<(String, String)> {
-    let needle = format!("/releases/download/{tag}/");
+/// `needle` must include the owner/repo prefix so the returned URL is absolute.
+fn find_release_asset(html: &str, repo: &str, tag: &str, suffix: &str) -> Option<(String, String)> {
+    let needle = format!("/{repo}/releases/download/{tag}/");
     let mut rest = html;
     while let Some(pos) = rest.find(&needle) {
         let tail = &rest[pos..];
@@ -273,7 +274,7 @@ fn check_latest_html(agent: &ureq::Agent, repo: &str, suffix: &str, en: bool) ->
         .into_string()
         .map_err(|e| e.to_string())?;
     let html_url = format!("https://github.com/{repo}/releases/tag/{tag}");
-    let asset = find_release_asset(&html, &tag, suffix).map(|(name, url)| {
+    let asset = find_release_asset(&html, repo, &tag, suffix).map(|(name, url)| {
         let digest = fetch_checksum(agent, repo, &tag, &name);
         Asset { name, url, size: 0, digest }
     });
@@ -495,5 +496,32 @@ mod tests {
     fn release_page_url_format() {
         assert_eq!(release_page_url("owner/repo"), "https://github.com/owner/repo/releases/latest");
         assert_eq!(release_page_url(""), "");
+    }
+
+    #[test]
+    fn version_compare_edges() {
+        assert!(!is_newer("1.2.0", "1.2"));
+        assert!(!is_newer("v1.2.0", "V1.2.0"));
+        assert!(is_newer("2", "1.9.9"));
+        assert!(!is_newer("abc", "1.0"));
+        assert!(!is_newer("1.0", "abc"));
+        assert!(is_newer("1.2.1", "1.2.0"));
+        assert!(!is_newer("1.2.0", "1.2.1"));
+    }
+
+    #[test]
+    fn release_asset_pick() {
+        let html = r#"<a href="/owner/repo/releases/download/v1.2.0/NVIDIA-portable.exe">x</a>
+            <a href="/owner/repo/releases/download/v1.2.0/NVIDIA-portable.zip">x</a>
+            <a href='/owner/repo/releases/download/v1.2.0/SHA256SUMS.txt'>x</a>"#;
+        let exe = find_release_asset(html, "owner/repo", "v1.2.0", "-portable.exe").unwrap();
+        assert_eq!(exe.0, "NVIDIA-portable.exe");
+        assert_eq!(exe.1, "https://github.com/owner/repo/releases/download/v1.2.0/NVIDIA-portable.exe");
+        let zip = find_release_asset(html, "owner/repo", "v1.2.0", ".zip").unwrap();
+        assert_eq!(zip.0, "NVIDIA-portable.zip");
+        assert!(find_release_asset(html, "owner/repo", "v1.2.0", ".msi").is_none());
+        assert!(find_release_asset(html, "owner/repo", "v1.3.0", "-portable.exe").is_none());
+        assert!(find_release_asset(html, "other/repo", "v1.2.0", "-portable.exe").is_none());
+        assert!(find_release_asset("", "owner/repo", "v1.2.0", ".exe").is_none());
     }
 }

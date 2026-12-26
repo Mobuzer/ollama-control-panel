@@ -1,0 +1,185 @@
+//! PagePanel — 从 app.slint 拆出的页面组件。
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Btn, Chip, SoftInput, SoftArea, NavItem, PillSwitch, ThinBar, WinCtl, StatusPill, SectionHead, HintText, KvRow, FieldLabel, CardBox, InfoCard, Spark, ModelRow, RunRow, InfoRow, CapRow, ParamRow, RecTier, ScanRow, ChatMsg } from "widgets.slint";
+
+export component PagePanel inherits Rectangle {
+    in-out property <bool> en: false;
+    in-out property <bool> panel-busy: false;
+    in-out property <string> panel-channel: "—";
+    in-out property <bool> panel-checking: false;
+    in-out property <bool> panel-has-asset: false;
+    in-out property <bool> panel-has-update: false;
+    in-out property <string> panel-latest: "—";
+    in-out property <string> panel-msg: "";
+    in-out property <float> panel-progress: 0.0;
+    in-out property <string> panel-version: "v1.0.0";
+    in-out property <bool> set-busy: false;
+    in-out property <string> set-download-dir: "";
+    in-out property <bool> tray-on-close: true;
+    callback panel-check();
+    callback panel-open-release();
+    callback panel-update-cancel();
+    callback panel-update-start();
+    callback settings-download-dir-browse();
+    callback settings-export-config();
+    callback settings-import-config();
+    callback settings-tray-on-close-toggle(bool);
+
+    width: 100%;
+    height: 100%;
+                background: Palette.surface;
+
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 76px;
+                        background: Palette.surface;
+                        HorizontalLayout {
+                            padding-left: 28px;
+                            padding-right: 24px;
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                spacing: 3px;
+                                alignment: center;
+                                Text { text: root.en ? "Panel" : "面板"; font-size: 24px; font-weight: 700; color: Palette.text; }
+                                Text { text: root.en ? "Window behavior, download folder, panel updates and configuration backup." : "窗口行为、下载位置、面板更新与配置备份。"; font-size: 11px; color: Palette.muted; }
+                            }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        width: parent.width;
+                        VerticalLayout {
+                            width: parent.width;
+                            padding-left: 28px;
+                            padding-right: 28px;
+                            padding-top: 4px;
+                            padding-bottom: 28px;
+                            spacing: 16px;
+                            alignment: start;
+
+                            // window behavior
+                            CardBox {
+                                height: pan-window.preferred-height + 2px;
+                                pan-window := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    SectionHead { text: root.en ? "Window & appearance" : "窗口与外观"; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text { text: root.en ? "Minimize to tray on close" : "关闭窗口时最小化到系统托盘"; font-size: 12px; color: Palette.text; }
+                                            Text { text: root.en ? "The close button hides the panel into the tray; right-click the tray icon to show it, start/stop Ollama or exit." : "点关闭按钮只隐藏到托盘；右键托盘图标可显示面板、启动/停止 Ollama 或退出。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
+                                        }
+                                        PillSwitch { checked <=> root.tray-on-close; toggled(v) => { root.settings-tray-on-close-toggle(v); } }
+                                    }
+                                    HintText { text: root.en ? "Dark / light theme is toggled from the button at the top-right of the title bar." : "深色 / 浅色主题在窗口右上角标题栏的按钮切换。"; }
+                                }
+                            }
+
+                            // download folder
+                            CardBox {
+                                height: pan-download.preferred-height + 2px;
+                                pan-download := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    SectionHead { text: root.en ? "Download folder" : "下载位置"; }
+                                    Text { text: root.set-download-dir; font-size: 11px; font-family: "Consolas"; color: Palette.muted; wrap: TextWrap.word-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        Btn { label: root.en ? "Change folder" : "更改目录"; small: true; clicked => { root.settings-download-dir-browse(); } }
+                                    }
+                                    HintText { text: root.en ? "Engine update packages and exported logs are saved here." : "引擎更新包、导出的日志保存到这里。"; }
+                                }
+                            }
+
+                            // panel updates (moved from Engine)
+                            CardBox {
+                                height: panel-card.preferred-height + 2px;
+                                panel-card := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    SectionHead { text: root.en ? "Panel updates" : "面板更新"; }
+                                    VerticalLayout {
+                                        spacing: 1px;
+                                        KvRow { k: root.en ? "Current version" : "当前版本"; v: root.panel-version; }
+                                        KvRow { k: root.en ? "Update channel" : "更新渠道"; v: root.panel-channel; }
+                                        KvRow { k: root.en ? "Latest version" : "最新版本"; v: root.panel-latest; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        Btn { label: root.panel-checking ? (root.en ? "Checking…" : "检查中…") : (root.en ? "Check panel updates" : "检查面板更新"); small: true; active: !root.panel-busy && !root.panel-checking; clicked => { root.panel-check(); } }
+                                        Btn { label: root.en ? "Release page" : "打开发布页"; small: true; active: !root.panel-busy; clicked => { root.panel-open-release(); } }
+                                        if root.panel-busy : Btn { label: root.en ? "Cancel" : "取消"; small: true; danger: true; clicked => { root.panel-update-cancel(); } }
+                                    }
+                                    if root.panel-busy : Rectangle {
+                                        height: 8px;
+                                        border-radius: 4px;
+                                        background: Palette.surfaceAlt;
+                                        Rectangle {
+                                            x: 0px;
+                                            y: 0px;
+                                            height: parent.height;
+                                            border-radius: 4px;
+                                            width: max(0px, parent.width * clamp(root.panel-progress, 0.0, 1.0));
+                                            background: Palette.accent;
+                                        }
+                                    }
+                                    if root.panel-msg != "" : Text {
+                                        text: root.panel-msg;
+                                        font-size: 12px;
+                                        color: Palette.muted;
+                                        wrap: TextWrap.word-wrap;
+                                    }
+                                    if root.panel-has-update && root.panel-has-asset : HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        Btn { label: root.en ? "Download & run installer" : "下载并运行安装程序"; primary: true; active: !root.panel-busy && !root.panel-checking; clicked => { root.panel-update-start(); } }
+                                    }
+                                    HintText { text: root.en ? "The panel checks this project's GitHub Releases for its own updates. It downloads the installer matching this edition, verifies SHA-256 and then launches the setup wizard." : "面板会从本项目的 GitHub Releases 检查自身更新：按当前版本（CPU / NVIDIA / AMD）匹配安装程序，下载并校验 SHA-256 后启动安装向导。"; }
+                                }
+                            }
+
+                            // configuration backup (moved from Settings)
+                            // config backup
+                            CardBox {
+                                height: set-backup.preferred-height + 2px;
+                                set-backup := VerticalLayout {
+                                    padding-left: 18px;
+                                    padding-right: 18px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
+                                    spacing: 10px;
+                                    alignment: start;
+                                    SectionHead { text: root.en ? "Configuration backup" : "配置备份"; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        Btn { label: root.en ? "Export settings" : "导出配置"; small: true; active: !root.set-busy; clicked => { root.settings-export-config(); } }
+                                        Btn { label: root.en ? "Import settings" : "导入配置"; small: true; active: !root.set-busy; clicked => { root.settings-import-config(); } }
+                                    }
+                                    HintText { text: root.en ? "Exports data\\settings.json (port, paths, per-model parameters, env). Importing applies it and restarts Ollama; on failure the old settings are restored." : "导出 data\\settings.json（端口、路径、每个模型的参数、环境变量）。导入后立即应用并重启 Ollama，失败会自动还原为原配置。"; }
+                                }
+                            }
+                        }
+                    }
+                }
+}

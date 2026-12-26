@@ -15,6 +15,7 @@ const WM_APP: u32 = 0x8000;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_COMMAND: u32 = 0x0111;
 const WM_TIMER: u32 = 0x0113;
+const WM_LBUTTONUP: u32 = 0x0202;
 const WM_LBUTTONDBLCLK: u32 = 0x0203;
 const WM_RBUTTONUP: u32 = 0x0205;
 const WM_CONTEXTMENU: u32 = 0x007B;
@@ -24,6 +25,8 @@ const NIM_MODIFY: u32 = 1;
 const NIF_MESSAGE: u32 = 1;
 const NIF_ICON: u32 = 2;
 const NIF_TIP: u32 = 4;
+const NIF_INFO: u32 = 0x0010;
+const NIIF_INFO: u32 = 0x0001;
 const IMAGE_ICON: u32 = 1;
 const LR_SHARED: u32 = 0x8000;
 const MF_STRING: u32 = 0;
@@ -42,6 +45,8 @@ pub enum TrayAction {
 static CALLBACK: OnceLock<Box<dyn Fn(TrayAction) + Send + Sync>> = OnceLock::new();
 static EN: AtomicBool = AtomicBool::new(false);
 static ICON: AtomicIsize = AtomicIsize::new(0);
+static HWND: AtomicIsize = AtomicIsize::new(0);
+static HIDDEN_TIP_SHOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn set_lang(en: bool) {
     EN.store(en, Ordering::Relaxed);
@@ -134,6 +139,7 @@ extern "system" {
     fn GetCursorPos(pt: *mut Point) -> i32;
     fn LoadImageW(inst: Hinst, name: *const u16, ty: u32, cx: i32, cy: i32, flags: u32) -> Hicon;
     fn SetTimer(hwnd: Hwnd, id: usize, ms: u32, func: Option<extern "system" fn(Hwnd, u32, usize, u32)>) -> usize;
+    fn GetSystemMetrics(index: i32) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -203,7 +209,7 @@ extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize
     match msg {
         WM_TRAY => {
             let ev = lp as u32 & 0xFFFF;
-            if ev == WM_LBUTTONDBLCLK {
+            if ev == WM_LBUTTONDBLCLK || ev == WM_LBUTTONUP {
                 fire(TrayAction::Show);
             } else if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
                 let cmd = unsafe { popup_menu(hwnd) };
@@ -228,6 +234,35 @@ extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize
             0
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+}
+
+/// 隐藏到托盘时弹一次气泡提示，告诉用户面板还在后台运行、图标在右下角。
+pub fn notify_hidden() {
+    if HIDDEN_TIP_SHOWN.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let hwnd = HWND.load(Ordering::Relaxed);
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        let icon = ICON.load(Ordering::Relaxed);
+        let mut nid = make_nid(hwnd, icon);
+        nid.uflags = NIF_INFO | NIF_ICON | NIF_TIP;
+        let en = EN.load(Ordering::Relaxed);
+        let title = wide(if en { "Ollama Control Panel" } else { "Ollama 控制面板" });
+        let body = wide(if en {
+            "Minimized to the system tray; the icon is under ^ in the taskbar (bottom-right). Click it to restore the panel."
+        } else {
+            "已最小化到系统托盘；图标在右下角 ^ 里，点击即可恢复面板。"
+        });
+        let tn = title.len().min(nid.info_title.len());
+        nid.info_title[..tn].copy_from_slice(&title[..tn]);
+        let bn = body.len().min(nid.info.len());
+        nid.info[..bn].copy_from_slice(&body[..bn]);
+        nid.info_flags = NIIF_INFO;
+        Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
 }
 
@@ -256,7 +291,12 @@ pub fn init(cb: Box<dyn Fn(TrayAction) + Send + Sync>) {
         if hwnd == 0 {
             return;
         }
-        let icon = LoadImageW(hinst, 1 as *const u16, IMAGE_ICON, 16, 16, LR_SHARED);
+        HWND.store(hwnd, Ordering::Relaxed);
+        let mut cx = GetSystemMetrics(49); // SM_CXSMICON
+        let mut cy = GetSystemMetrics(50); // SM_CYSMICON
+        if cx <= 0 { cx = 16; }
+        if cy <= 0 { cy = 16; }
+        let icon = LoadImageW(hinst, 1 as *const u16, IMAGE_ICON, cx, cy, LR_SHARED);
         ICON.store(icon, Ordering::Relaxed);
         let nid = make_nid(hwnd, icon);
         Shell_NotifyIconW(NIM_ADD, &nid);

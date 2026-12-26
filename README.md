@@ -17,16 +17,16 @@
 | 版本 | 适合的机器 | 下载 |
 | --- | --- | --- |
 | **NVIDIA 版（v1.2.0，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [OllamaControlPanel-v1.2.0-NVIDIA-portable.zip](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-NVIDIA-portable.zip) |
-| **CPU 版（v1.1.0）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-CPU-installer.exe) · [便携包](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-CPU-portable.zip) |
-| **AMD 版（v1.1.0）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-AMD-installer.exe) · [便携包](../../releases/download/v1.1.0/OllamaControlPanel-v1.1.0-AMD-portable.zip) |
+| **CPU 版（v1.2.0，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-CPU-portable.zip) |
+| **AMD 版（v1.2.0，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-AMD-portable.zip) |
 
-> v1.2.0 目前只发布了 **NVIDIA 版便携包**（解压即用，含 NVIDIA 版引擎）；CPU / AMD 版先沿用 v1.1.0 发布包，其源码已同步到 v1.2.0，可自行构建。
+> v1.2.0 三版齐发，均提供 **便携包 zip**（解压即用，内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）；安装程序 exe 暂沿用 v1.1.0 发布包。
 
-体积参考：CPU 版约 42 MB；AMD 版约 389 MB（解压后约 1.47 GB 引擎）；NVIDIA 版约 1.73 GB（解压后约 2.25 GB 引擎）。
+体积参考：CPU 版约 43 MB（解压后约 114 MB）；AMD 版约 384 MB（解压后约 1.6 GB，引擎含 ROCm 7.1）；NVIDIA 版约 1.7 GB（解压后约 2.5 GB，引擎含 CUDA 12 / 13）。
 
 - 不确定选哪个时，选 **CPU 版**：兼容性最好、体积最小；它也能在 NVIDIA / AMD 机器上通过 Vulkan 或 CPU 运行。
 - **NVIDIA 版**包含 CUDA 12 与 CUDA 13 两套运行时，需要较新的 NVIDIA 驱动；CUDA 不可用时自动回退 Vulkan / CPU。
-- **AMD 版**包含官方 ROCm 7.1（`rocm_v7_1`）运行时；不被 ROCm 支持的显卡会自动回退 Vulkan / CPU。⚠️ AMD 版目前仅验证了引擎可启动到 API 0.40.24、面板可拉起引擎并回退 Vulkan / CPU，**尚未在 AMD 实机完成 ROCm 推理验证**。
+- **AMD 版**包含官方 ROCm 7.1（`rocm_v7_1`）运行时；不被 ROCm 支持的显卡会自动回退 Vulkan / CPU。⚠️ AMD 版已验证引擎可启动到 API 0.40.26、面板可拉起引擎并回退 Vulkan / CPU，**尚未在 AMD 实机完成 ROCm 推理验证**。
 - 三个版本可以安装到不同目录共存（安装程序使用各自的目录、快捷方式与卸载项）。
 
 ## 安装程序与便携包的区别
@@ -37,16 +37,18 @@
 ## 特性
 
 - **原生界面**：Rust + Slint 自绘无边框窗口，支持中 / EN 一键切换（模型名不翻译），无浏览器内核依赖。
-- **自带引擎，开箱可用**：内置官方 Ollama v0.40.24 引擎（CPU 版 CPU + Vulkan；NVIDIA 版加 CUDA 12 / 13；AMD 版加 ROCm 7.1），后台静默拉起 `ollama serve`，无控制台黑框；若本机同端口已有服务则直接复用。
-- **模型库**：列表与搜索、详情、载入 / 卸下、复制、改名、删除、Pull 下载（进度条与取消）、导入本地 GGUF、**扫描磁盘导入**（查找本机已有 Ollama 模型库和 GGUF 文件，复制到本程序 `models\`，源文件保持不变；导入前按目标盘 1.1 倍所需空间预检，空间不足会直接拦住并提示需释放多少）。
+- **首次启动引导**：第一次打开时显示 3 步上手卡片（服务 → 模型库 → 对话），可直接「先看看模型库」或「知道了，开始使用」；看完写入 `onboarded`，之后不再弹出。
+- **自带引擎，开箱可用**：内置官方 Ollama v0.40.26 引擎（CPU 版 CPU + Vulkan；NVIDIA 版加 CUDA 12 / 13；AMD 版加 ROCm 7.1），后台静默拉起 `ollama serve`，无控制台黑框；若本机同端口已有服务则直接复用。
+- **模型库**：列表与搜索、详情、载入 / 卸下、复制、改名、删除、Pull 下载（进度条、取消、已用时与剩余时间 ETA）、排序（默认 / 名称 / 大小 / 修改时间 / 已加载优先 / 自定义，选择会存盘）、导入本地 GGUF、**扫描磁盘导入**（查找本机已有 Ollama 模型库和 GGUF 文件，复制到本程序 `models\`，源文件保持不变；导入前按目标盘 1.1 倍所需空间预检，空间不足会直接拦住并提示需释放多少）。
 - **单模型参数**：每个模型独立保存参数；修改行标记原值并可单项还原、全部还原；参数推荐只针对当前模型（省显存 / 均衡·推荐 / 满血三档），并按可用内存、提交额度、模型 KV 参数、KV 精度与并发数硬钳制，显示预计占用 / 可用内存，超限档位标红不可应用，手动填写超限也无法保存。
 - **本地对话**：直接与所选模型流式聊天、随时停止、保留已生成内容、清空会话、切换模型；请求使用该模型的参数。
-- **服务控制**：状态 / 版本 / 地址 / PID 展示，启动、重启、停止，开机自启，检查官方最新版；「打开面板时自动启动 Ollama」「关闭面板时关闭 Ollama 服务」「引擎详细日志（OLLAMA_DEBUG=1）」三个开关（会持久化到 `settings.json`）。
-- **全局设置**：配置导出 / 导入（JSON，导入后自动重启引擎，失败回滚）、端口修改与失败回滚、Ollama 路径、模型目录统计 / 迁移 / 仅改路径、局域网访问（默认关闭；开启前确认本机 IP 与网段；Windows 防火墙仅放行本机所在网段，需管理员批准，关闭或卸载时清理规则）、KV cache（f16 / q8_0 / q4_0）、Flash Attention、并发数、驻留模型数、环境变量、下载目录。
-- **日志与排错**：引擎 stdout/stderr 实时落盘到 `data\logs\engine.log`（超过 10 MB 自动滚到 `engine.prev.log`），面板自身动作写到 `panel.log`；日志页分文件展示、可刷新/导出/打开目录。全局崩溃兜底：任何 panic 都会写 `data\logs\crash-*.log`，下次启动时提示。端口被其它程序占用时直接提示占用进程名与 PID，并引导到「全局设置」换端口。
+- **服务**：服务状态（状态 / 版本 / 接口地址 / Ollama 程序 / PID），启动、重启、停止；**已加载模型**卡片（列出显存里的模型与占用，可逐个卸下或「全部卸载」）；启动方式与自启（「打开面板时自动启动 Ollama」「关闭面板时关闭 Ollama 服务」「开机自启」，以及开启开机自启后出现的「启动时最小化到托盘」，会持久化到 `settings.json`；后者会让快捷方式带 `--minimized` 启动）；连接与端口（端口修改与失败回滚）；局域网访问（默认关闭；开启前确认本机 IP 与网段；Windows 防火墙仅放行本机所在网段，需管理员批准，关闭或卸载时清理规则）。
+- **全局设置**：只保留 Ollama 的模型与服务参数——模型目录统计 / 迁移 / 仅改路径、KV cache（f16 / q8_0 / q4_0）、Flash Attention、并发数、驻留模型数、服务环境变量（保存并重启 / 重启 Ollama）。
+- **日志与排错**：引擎 stdout/stderr 实时落盘到 `data\logs\engine.log`（超过 10 MB 自动滚到 `engine.prev.log`），面板自身动作写到 `panel.log`；日志页分文件展示、可刷新/导出/打开目录，并提供「引擎详细日志（OLLAMA_DEBUG=1）」开关。全局崩溃兜底：任何 panic 都会写 `data\logs\crash-*.log`，下次启动时提示。端口被其它程序占用时直接提示占用进程名与 PID，并引导到「服务」页换端口。
+- **面板**：窗口与外观（「关闭窗口时最小化到系统托盘」、**窗口位置与大小记忆**——打开时回到上次位置和尺寸；深色 / 浅色主题在标题栏右上角切换）、下载位置、面板自身更新、配置导出 / 导入（`settings.json`，导入后自动重启引擎，失败回滚）。
 - **两条更新链路**：
-  1. **面板自身更新渠道**：在「引擎 → 面板更新」中检查本仓库的 GitHub Releases；按当前运行版本（CPU / NVIDIA / AMD）匹配对应的安装程序资产，下载并校验 SHA-256 后启动安装向导完成更新。GitHub API 匿名额度受限时会自动回退读取公开发布页与 `SHA256SUMS.txt`。不会不提示就替换文件。
-  2. **内置 Ollama 引擎更新**：在「引擎」中跟随官方 `ollama/ollama` 发布更新内置引擎，带 SHA-256 校验、保留当前版本的 CUDA / ROCm 运行时、原子切换与失败回滚。
+  1. **面板自身更新渠道**：在「面板 → 面板更新」中检查本仓库的 GitHub Releases；按当前运行版本（CPU / NVIDIA / AMD）匹配对应的安装程序资产，下载并校验 SHA-256 后启动安装向导完成更新。GitHub API 匿名额度受限时会自动回退读取公开发布页与 `SHA256SUMS.txt`。不会不提示就替换文件。
+  2. **内置 Ollama 引擎更新**：在「引擎」中跟随官方 `ollama/ollama` 发布更新内置引擎，带 SHA-256 校验、保留当前版本的 CUDA / ROCm 运行时、原子切换与失败回滚；「引擎程序位置」可指定其它 `ollama.exe`。
 
 ## 使用
 
@@ -97,18 +99,18 @@ cargo build --release --offline
 ## 项目结构
 
 ```text
-src\        Rust 后端：主状态机与事件、Ollama API、内置引擎更新、面板自更新、系统信息、设置
-ui\         Slint 界面（app.slint）
+src\        Rust 后端：main.rs（主状态机与渲染）、params.rs（参数/上下文/能力纯计算）、scan.rs（磁盘扫描导入与空间预检）、events\（按页拆分的 UI 回调）、winpos.rs（窗口几何记忆）、Ollama API、内置引擎更新、面板自更新、系统信息、设置
+ui\         Slint 界面：widgets.slint（Palette/结构体/通用组件）+ page_*.slint（模型库/对话/服务/全局设置/日志/引擎/面板 7 个页面）+ app.slint（窗口骨架与浮层）
 assets\     图标等资源
 licenses\   Slint 许可文本
 ```
 
 ## 验证情况
 
-- **CPU 版**：已验证三版安装程序 / 卸载程序、静默安装与卸载流程；CPU + Vulkan 引擎可被面板拉起并本地推理。
+- **CPU 版**：v1.2.0 已验证 CPU + Vulkan 引擎可被面板拉起（API 0.40.26）；v1.1.0 已验证安装程序 / 卸载程序、静默安装与卸载流程及本地推理。
 - **NVIDIA 版**：在 NVIDIA GeForce RTX 5060 Ti（16 GB，驱动 621.47）实机验证 `qwen3:0.6b` 全层 offload 到 CUDA 推理（日志显示 `library=CUDA compute=12.0 libdirs=ollama,cuda_v13`）。
-- **AMD 版**：本机无 AMD 显卡；已验证引擎可启动到 API 0.40.24、面板可拉起引擎并正确回退 Vulkan / CPU，未做 ROCm 实机推理验证。
-- 三版安装程序均未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
+- **AMD 版**：本机无 AMD 显卡；v1.2.0 已验证引擎可启动到 API 0.40.26、面板可拉起自带引擎并正确回退 Vulkan / CPU，未做 ROCm 实机推理验证。
+- v1.2.0 便携包未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
 
 ## 许可
 
@@ -168,3 +170,11 @@ licenses\   Slint 许可文本
 
 - i18n 模块：语言出口 l(en, 中文, English) 与对话状态译文集中到 src/i18n.rs，语言切换里的状态翻译表合并为一个函数。
 - 单元测试增至 22 个（新增：能力可见性过滤、已安装集合的 :latest 短名归一化）。
+
+**页面重新分配（侧栏 7 项）**
+
+- 侧栏在「系统」组末尾新增「面板」页，专门放面板自身的东西：窗口与外观（关闭窗口最小化到托盘、标题栏主题切换提示）、下载位置、面板更新、配置备份（导出 / 导入）。
+- 全局设置只保留 Ollama 模型与服务参数：模型存放、缓存与加速（KV cache / Flash Attention / 并发 / 驻留模型）、服务环境变量；配置备份移到面板页，Ollama 路径移到引擎页。
+- 服务页接管「连接与端口」和「局域网访问」；引擎页专注内置 Ollama 引擎与「引擎程序位置」；「引擎详细日志（OLLAMA_DEBUG=1）」开关移到日志页顶部。
+- 各页面提示文案（端口占用、日志折叠提示等）同步改为指向新页面。
+- 托盘常驻修复：关闭窗口最小化到托盘后不再退出进程（事件循环改为直到主动退出才结束），托盘图标保留；左键单击托盘图标即可恢复面板，首次隐藏会弹出气泡提示图标在右下角 ^ 里。
