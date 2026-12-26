@@ -1,4 +1,6 @@
 fn main() {
+    // 面板自更新渠道：编译时写死本项目的 GitHub 仓库，不用再手动配环境变量
+    println!("cargo:rustc-env=PANEL_UPDATE_REPO=Mobuzer/ollama-control-panel");
     slint_build::compile("ui/app.slint").expect("Slint compile failed");
 
     #[cfg(target_os = "windows")]
