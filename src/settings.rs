@@ -34,6 +34,12 @@ pub struct Settings {
     /// 关闭面板时一并关闭 Ollama 服务（默认关）
     #[serde(default)]
     pub stop_engine_on_close: bool,
+    /// 关闭窗口时最小化到系统托盘，而不是退出（默认开）
+    #[serde(default = "default_true")]
+    pub tray_on_close: bool,
+    /// 深色主题（默认关）
+    #[serde(default)]
+    pub dark: bool,
     /// 引擎详细日志：给 Ollama 进程加 OLLAMA_DEBUG=1（默认关）
     #[serde(default)]
     pub debug_log: bool,
@@ -51,6 +57,9 @@ pub struct Settings {
     pub last_model: String,
     #[serde(default)]
     pub chat_model: String,
+    /// 模型列表自定义排序（模型名，从前到后）
+    #[serde(default)]
+    pub model_order: Vec<String>,
 }
 
 fn default_host() -> String {
@@ -75,6 +84,8 @@ impl Default for Settings {
             autostart: false,
             auto_start_open: true,
             stop_engine_on_close: false,
+            tray_on_close: true,
+            dark: false,
             debug_log: false,
             lan: false,
             download_dir: String::new(),
@@ -83,6 +94,7 @@ impl Default for Settings {
             model_caps: BTreeMap::new(),
             last_model: String::new(),
             chat_model: String::new(),
+            model_order: Vec::new(),
         }
     }
 }
