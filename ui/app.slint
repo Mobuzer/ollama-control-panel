@@ -1,11 +1,38 @@
 import { ScrollView } from "std-widgets.slint";
 
+// 调色板：浅色 / 深色两套，界面颜色都从这里取；dark 由主程序的「深色主题」开关设置。
+export global Palette {
+    in-out property <bool> dark: false;
+    out property <color> bg: dark ? #10141B : #F4F6F9;
+    out property <color> surface: dark ? #171C25 : #FFFFFF;
+    out property <color> surfaceAlt: dark ? #232B39 : #E9ECF1;
+    out property <color> border: dark ? #2C3543 : #E3E7EE;
+    out property <color> borderStrong: dark ? #3F4A5C : #C9D0DC;
+    out property <color> text: dark ? #E7EBF2 : #151A23;
+    out property <color> textSub: dark ? #BFC8D6 : #3A4353;
+    out property <color> muted: dark ? #8B95A6 : #6F7888;
+    out property <color> faint: dark ? #6E7889 : #98A1B0;
+    out property <color> ink: dark ? #2B3648 : #232A37;
+    out property <color> onInk: #FFFFFF;
+    out property <color> accent: dark ? #5B8DFF : #3C6DDF;
+    out property <color> accentSoft: dark ? #1E2D4A : #E8EEFB;
+    out property <color> violet: dark ? #9C86FF : #7A5AF8;
+    out property <color> ok: dark ? #46C68C : #1F7B4E;
+    out property <color> okSoft: dark ? #16301F : #E8F7EF;
+    out property <color> warn: dark ? #E3A64C : #A66A16;
+    out property <color> warnSoft: dark ? #33280F : #FFF9E8;
+    out property <color> danger: dark ? #F26870 : #B83842;
+    out property <color> dangerSoft: dark ? #3A1C21 : #FBE3E6;
+    out property <color> selection: dark ? #35528A : #37506F;
+}
+
 export struct ModelRow {
     name: string,
     meta: string,
     size-text: string,
     running: bool,
     selected: bool,
+    checked: bool,
 }
 
 export struct RunRow {
@@ -21,6 +48,7 @@ export struct InfoRow {
 export struct CapRow {
     name: string,
     on: bool,
+    idx: int,
 }
 
 export struct ParamRow {
@@ -77,16 +105,16 @@ component Btn inherits Rectangle {
     width: root.flat ? 26px : max(root.small ? 46px : 58px, txt.preferred-width + (root.small ? 22px : 28px));
     border-radius: 8px;
     background: root.flat
-        ? (ta.has-hover ? #E9ECF1 : transparent)
+        ? (ta.has-hover ? Palette.surface : transparent)
         : !root.active
-            ? #F1F3F6
+            ? Palette.surface
             : root.primary
-                ? (ta.has-hover ? #2E3645 : #202634)
+                ? (ta.has-hover ? Palette.text : Palette.text)
                 : root.danger
-                    ? (ta.has-hover ? #FBE3E6 : #FCF0F1)
+                    ? (ta.has-hover ? Palette.faint : Palette.surface)
                     : root.ghost
-                        ? (ta.has-hover ? #EDF0F4 : transparent)
-                        : (ta.has-hover ? #E5E9EF : #F1F3F6);
+                        ? (ta.has-hover ? Palette.surface : transparent)
+                        : (ta.has-hover ? Palette.muted : Palette.surface);
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -98,7 +126,7 @@ component Btn inherits Rectangle {
         font-size: root.small ? 12px : 13px;
         font-weight: root.primary ? 600 : 400;
         font-family: root.font-family;
-        color: !root.active ? #A7AEBB : root.primary ? #FFFFFF : root.danger ? #BC3F4A : root.ghost ? #505868 : #28303D;
+        color: !root.active ? Palette.faint : root.primary ? Palette.onInk : root.danger ? Palette.danger : root.ghost ? Palette.textSub : Palette.text;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -113,7 +141,7 @@ component Chip inherits Rectangle {
     height: 27px;
     width: max(40px, txt.preferred-width + 22px);
     border-radius: 8px;
-    background: root.selected ? #202634 : (ta.has-hover ? #E5E9EF : #EFF1F5);
+    background: root.selected ? Palette.ink : (ta.has-hover ? Palette.surfaceAlt : Palette.surface);
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -123,7 +151,7 @@ component Chip inherits Rectangle {
         text: root.label;
         font-size: 12px;
         font-weight: root.selected ? 600 : 400;
-        color: root.selected ? #FFFFFF : #566070;
+        color: root.selected ? Palette.onInk : Palette.textSub;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -138,9 +166,9 @@ component SoftInput inherits Rectangle {
     callback edited(text: string);
 
     height: 32px;
-    background: #F4F5F8;
+    background: Palette.bg;
     border-width: 1px;
-    border-color: #E5E8EE;
+    border-color: Palette.border;
     border-radius: 8px;
     clip: true;
 
@@ -152,8 +180,8 @@ component SoftInput inherits Rectangle {
         vertical-alignment: center;
         font-size: root.font-size;
         font-family: root.font-family;
-        color: #202633;
-        selection-background-color: #3A4657;
+        color: Palette.text;
+        selection-background-color: Palette.selection;
         selection-foreground-color: #FFFFFF;
         edited => { root.edited(self.text); }
     }
@@ -164,7 +192,7 @@ component SoftInput inherits Rectangle {
         text: root.placeholder-text;
         font-size: root.font-size;
         font-family: root.font-family;
-        color: #9BA2B0;
+        color: Palette.muted;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -178,9 +206,9 @@ component SoftArea inherits Rectangle {
     in property <length> font-size: 12px;
     in property <string> font-family: "Microsoft YaHei UI";
 
-    background: root.flat ? transparent : #F4F5F8;
+    background: root.flat ? transparent : Palette.surface;
     border-width: root.flat ? 0px : 1px;
-    border-color: #E5E8EE;
+    border-color: Palette.border;
     border-radius: root.flat ? 0px : 10px;
     clip: true;
 
@@ -194,8 +222,8 @@ component SoftArea inherits Rectangle {
         read-only: root.read-only;
         font-size: root.font-size;
         font-family: root.font-family;
-        color: #202633;
-        selection-background-color: #3A4657;
+        color: Palette.text;
+        selection-background-color: Palette.selection;
         selection-foreground-color: #FFFFFF;
         accessible-role: none;
     }
@@ -206,7 +234,7 @@ component SoftArea inherits Rectangle {
         text: root.placeholder-text;
         font-size: root.font-size;
         font-family: root.font-family;
-        color: #9BA2B0;
+        color: Palette.muted;
         wrap: TextWrap.word-wrap;
     }
 }
@@ -218,9 +246,9 @@ component NavItem inherits Rectangle {
 
     height: 38px;
     border-radius: 10px;
-    background: root.active ? #FFFFFF : (ta.has-hover ? #E9ECF1 : transparent);
+    background: root.active ? Palette.surface : (ta.has-hover ? Palette.bg : transparent);
     border-width: root.active ? 1px : 0px;
-    border-color: #E2E6ED;
+    border-color: Palette.border;
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -232,7 +260,7 @@ component NavItem inherits Rectangle {
         width: 3px;
         height: 16px;
         border-radius: 1.5px;
-        background: #202634;
+        background: Palette.ink;
     }
     Text {
         x: 17px;
@@ -241,7 +269,7 @@ component NavItem inherits Rectangle {
         text: root.label;
         font-size: 13px;
         font-weight: root.active ? 600 : 400;
-        color: root.active ? #161B24 : #565E6E;
+        color: root.active ? Palette.text : Palette.textSub;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -254,7 +282,7 @@ component PillSwitch inherits Rectangle {
     width: 42px;
     height: 22px;
     border-radius: 11px;
-    background: root.checked ? #242B38 : #D8DDE6;
+    background: root.checked ? Palette.ink : Palette.muted;
 
     Rectangle {
         x: root.checked ? parent.width - 19px : 3px;
@@ -262,7 +290,7 @@ component PillSwitch inherits Rectangle {
         width: 16px;
         height: 16px;
         border-radius: 8px;
-        background: #FFFFFF;
+        background: Palette.surface;
         drop-shadow-blur: 3px;
         drop-shadow-offset-y: 1px;
         drop-shadow-color: #26000000;
@@ -278,7 +306,7 @@ component ThinBar inherits Rectangle {
 
     height: 4px;
     border-radius: 2px;
-    background: #E4E8EF;
+    background: Palette.accentSoft;
 
     Rectangle {
         x: 0px;
@@ -286,7 +314,7 @@ component ThinBar inherits Rectangle {
         height: parent.height;
         border-radius: 2px;
         width: max(0px, parent.width * clamp(root.ratio, 0.0, 1.0));
-        background: root.ratio >= 0.85 ? #D79545 : #7E8CA8;
+        background: root.ratio >= 0.85 ? Palette.warn : Palette.muted;
     }
 }
 
@@ -298,7 +326,7 @@ component WinCtl inherits Rectangle {
     width: 36px;
     height: 30px;
     border-radius: 8px;
-    background: ta.has-hover ? (root.kind == 2 ? #E5484D : #E2E6ED) : transparent;
+    background: ta.has-hover ? (root.kind == 2 ? Palette.danger : Palette.muted) : transparent;
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -311,7 +339,7 @@ component WinCtl inherits Rectangle {
         width: 10px;
         height: 1.5px;
         border-radius: 0.75px;
-        background: #4D5665;
+        background: Palette.ink;
     }
     if root.kind == 1 && !root.maximized : Rectangle {
         x: (parent.width - 10px) / 2;
@@ -319,7 +347,7 @@ component WinCtl inherits Rectangle {
         width: 10px;
         height: 10px;
         border-width: 1.3px;
-        border-color: #4D5665;
+        border-color: Palette.borderStrong;
         border-radius: 2px;
         background: transparent;
     }
@@ -335,7 +363,7 @@ component WinCtl inherits Rectangle {
             width: 8px;
             height: 8px;
             border-width: 1.2px;
-            border-color: #4D5665;
+            border-color: Palette.borderStrong;
             border-radius: 1.5px;
             background: transparent;
         }
@@ -345,9 +373,9 @@ component WinCtl inherits Rectangle {
             width: 9px;
             height: 9px;
             border-width: 1.2px;
-            border-color: #4D5665;
+            border-color: Palette.borderStrong;
             border-radius: 1.5px;
-            background: #F2F3F6;
+            background: Palette.bg;
         }
     }
     if root.kind == 2 : Text {
@@ -355,7 +383,7 @@ component WinCtl inherits Rectangle {
         font-size: 11px;
         font-family: "Segoe UI Symbol";
         font-weight: 700;
-        color: ta.has-hover ? #FFFFFF : #4D5665;
+        color: ta.has-hover ? Palette.onInk : Palette.textSub;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -368,13 +396,13 @@ component StatusPill inherits Rectangle {
     height: 24px;
     width: max(52px, txt.preferred-width + 22px);
     border-radius: 12px;
-    background: root.positive ? #E8F7EF : #F1F3F6;
+    background: root.positive ? Palette.bg : Palette.surface;
 
     txt := Text {
         text: root.label;
         font-size: 11px;
         font-weight: 600;
-        color: root.positive ? #1F7B4E : #6A7281;
+        color: root.positive ? Palette.ok : Palette.textSub;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -384,13 +412,13 @@ component StatusPill inherits Rectangle {
 component SectionHead inherits Text {
     font-size: 14px;
     font-weight: 600;
-    color: #1C222D;
+    color: Palette.text;
     vertical-alignment: center;
 }
 
 component HintText inherits Text {
     font-size: 11px;
-    color: #7F8796;
+    color: Palette.muted;
     wrap: TextWrap.word-wrap;
     vertical-alignment: center;
 }
@@ -406,14 +434,14 @@ component KvRow inherits HorizontalLayout {
         width: 150px;
         text: root.k;
         font-size: 12px;
-        color: #788191;
+        color: Palette.muted;
         vertical-alignment: center;
         overflow: elide;
     }
     Text {
         text: root.v;
         font-size: 12px;
-        color: #202633;
+        color: Palette.text;
         vertical-alignment: center;
         horizontal-stretch: 1;
         wrap: TextWrap.word-wrap;
@@ -424,28 +452,28 @@ component KvRow inherits HorizontalLayout {
 component FieldLabel inherits Text {
     width: 124px;
     font-size: 12px;
-    color: #5E6777;
+    color: Palette.textSub;
     vertical-alignment: center;
     overflow: elide;
 }
 
 component CardBox inherits Rectangle {
-    background: #FAFBFC;
+    background: Palette.surface;
     border-width: 1px;
-    border-color: #ECEFF4;
+    border-color: Palette.border;
     border-radius: 14px;
 }
 
 component InfoCard inherits Rectangle {
-    background: #FAFBFC;
+    background: Palette.surface;
     border-width: 1px;
-    border-color: #ECEFF4;
+    border-color: Palette.border;
     border-radius: 12px;
 }
 
 component Spark inherits Rectangle {
     in property <[float]> vals;
-    in property <color> tint: #4C8DF5;
+    in property <color> tint: Palette.accent;
     background: transparent;
     HorizontalLayout {
         x: 0px; y: 0px;
@@ -469,7 +497,7 @@ export component AppWindow inherits Window {
     preferred-height: 840px;
     min-width: 1080px;
     min-height: 720px;
-    background: #F2F3F6;
+    background: Palette.bg;
     default-font-family: "Microsoft YaHei UI";
     default-font-size: 13px;
 
@@ -489,6 +517,9 @@ export component AppWindow inherits Window {
     in-out property <[float]> gpu-hist: [];
     in-out property <string> search-text: "";
     in-out property <string> sort-label: "默认";
+    in-out property <bool> batch-mode: false;
+    in-out property <int> checked-count: 0;
+    in-out property <bool> custom-sort: false;
     in-out property <string> model-count: "";
     in-out property <[ModelRow]> models: [];
     in-out property <[RunRow]> running: [];
@@ -562,6 +593,8 @@ export component AppWindow inherits Window {
     in-out property <string> set-maxloaded: "1";
     in-out property <string> set-env-text: "";
     in-out property <bool> debug-log: false;
+    in-out property <bool> tray-on-close: true;
+    in-out property <bool> dark: false;
     in-out property <string> set-task: "";
     in-out property <bool> set-busy: false;
 
@@ -597,6 +630,11 @@ export component AppWindow inherits Window {
     callback set-tab(int);
     callback search-edited();
     callback sort-toggle();
+    callback batch-toggle();
+    callback model-check(int);
+    callback batch-unload();
+    callback batch-delete();
+    callback model-move(int, int);
     callback select-model(int);
     callback model-load();
     callback model-unload();
@@ -647,6 +685,8 @@ export component AppWindow inherits Window {
     callback settings-env-save();
     callback settings-restart();
     callback settings-debug-log-toggle(bool);
+    callback settings-tray-on-close-toggle(bool);
+    callback settings-dark-toggle(bool);
     callback settings-export-config();
     callback settings-import-config();
     callback logs-refresh();
@@ -684,7 +724,7 @@ export component AppWindow inherits Window {
             width: 64px;
             height: 26px;
             border-radius: 8px;
-            background: #E4E7ED;
+            background: Palette.surfaceAlt;
 
             Rectangle {
                 x: 2px;
@@ -692,12 +732,12 @@ export component AppWindow inherits Window {
                 width: (parent.width - 4px) / 2;
                 height: parent.height - 4px;
                 border-radius: 6px;
-                background: root.en ? transparent : #FFFFFF;
+                background: root.en ? transparent : Palette.onInk;
                 Text {
                     text: "中";
                     font-size: 11px;
                     font-weight: root.en ? 400 : 600;
-                    color: root.en ? #7D8594 : #1E2430;
+                    color: root.en ? Palette.muted : Palette.text;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -709,12 +749,12 @@ export component AppWindow inherits Window {
                 width: (parent.width - 4px) / 2;
                 height: parent.height - 4px;
                 border-radius: 6px;
-                background: root.en ? #FFFFFF : transparent;
+                background: root.en ? Palette.surface : transparent;
                 Text {
                     text: "EN";
                     font-size: 10px;
                     font-weight: root.en ? 600 : 400;
-                    color: root.en ? #1E2430 : #7D8594;
+                    color: root.en ? Palette.text : Palette.muted;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -745,9 +785,9 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 66px;
                 border-radius: 13px;
-                background: #FFFFFF;
+                background: Palette.surface;
                 border-width: 1px;
-                border-color: #E3E7EE;
+                border-color: Palette.border;
 
                 ta := TouchArea { mouse-cursor: pointer; clicked => { root.refresh-all(); } }
                 HorizontalLayout {
@@ -765,7 +805,7 @@ export component AppWindow inherits Window {
                             width: 8px;
                             height: 8px;
                             border-radius: 4px;
-                            background: root.status-online ? #34A36D : #A9B1BF;
+                            background: root.status-online ? Palette.ok : Palette.faint;
                         }
                     }
                     VerticalLayout {
@@ -776,13 +816,13 @@ export component AppWindow inherits Window {
                             text: root.status-title;
                             font-size: 12px;
                             font-weight: 600;
-                            color: #1D2330;
+                            color: Palette.text;
                             overflow: elide;
                         }
                         Text {
                             text: root.status-sub;
                             font-size: 10px;
-                            color: #858D9C;
+                            color: Palette.muted;
                             overflow: elide;
                         }
                     }
@@ -790,7 +830,7 @@ export component AppWindow inherits Window {
                         text: "↻";
                         font-size: 14px;
                         font-family: "Segoe UI Symbol";
-                        color: #96A0B3;
+                        color: Palette.muted;
                         vertical-alignment: center;
                     }
                 }
@@ -800,7 +840,7 @@ export component AppWindow inherits Window {
                 text: root.en ? "WORKSPACE" : "工作区";
                 font-size: 10px;
                 font-weight: 600;
-                color: #929AA9;
+                color: Palette.muted;
                 vertical-alignment: center;
             }
             NavItem { label: root.en ? "Chat" : "对话"; active: root.page == 1; clicked => { root.set-tab(1); } }
@@ -813,7 +853,7 @@ export component AppWindow inherits Window {
                 text: root.en ? "SYSTEM" : "系统";
                 font-size: 10px;
                 font-weight: 600;
-                color: #929AA9;
+                color: Palette.muted;
                 vertical-alignment: center;
             }
             NavItem { label: root.en ? "Settings" : "全局设置"; active: root.page == 3; clicked => { root.chat-dropdown-open = false; root.set-tab(3); } }
@@ -826,9 +866,9 @@ export component AppWindow inherits Window {
             Rectangle {
                 height: 170px;
                 border-radius: 13px;
-                background: #FFFFFF;
+                background: Palette.surface;
                 border-width: 1px;
-                border-color: #E3E7EE;
+                border-color: Palette.border;
 
                 VerticalLayout {
                     padding-left: 12px;
@@ -840,28 +880,28 @@ export component AppWindow inherits Window {
                         text: root.en ? "Resources" : "资源占用";
                         font-size: 10px;
                         font-weight: 600;
-                        color: #929AA9;
+                        color: Palette.muted;
                     }
                     HorizontalLayout {
                         spacing: 8px;
                         cross-axis-alignment: center;
-                        Text { width: 32px; text: root.en ? "RAM" : "内存"; font-size: 10px; color: #5F6878; vertical-alignment: center; }
+                        Text { width: 32px; text: root.en ? "RAM" : "内存"; font-size: 10px; color: Palette.textSub; vertical-alignment: center; }
                         ThinBar { ratio: root.ram-pct; horizontal-stretch: 1; }
-                        Text { width: 72px; text: root.ram-text; font-size: 10px; color: #424A59; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+                        Text { width: 72px; text: root.ram-text; font-size: 10px; color: Palette.textSub; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
                     }
-                    Spark { height: 22px; vals: root.ram-hist; tint: #4C8DF5; }
+                    Spark { height: 22px; vals: root.ram-hist; tint: Palette.accent; }
                     HorizontalLayout {
                         spacing: 8px;
                         cross-axis-alignment: center;
-                        Text { width: 32px; text: root.en ? "VRAM" : "显存"; font-size: 10px; color: #5F6878; vertical-alignment: center; }
+                        Text { width: 32px; text: root.en ? "VRAM" : "显存"; font-size: 10px; color: Palette.textSub; vertical-alignment: center; }
                         ThinBar { ratio: root.gpu-pct; horizontal-stretch: 1; }
-                        Text { width: 72px; text: root.gpu-text; font-size: 10px; color: #424A59; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+                        Text { width: 72px; text: root.gpu-text; font-size: 10px; color: Palette.textSub; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
                     }
-                    Spark { height: 22px; vals: root.gpu-hist; tint: #7A5AF8; }
+                    Spark { height: 22px; vals: root.gpu-hist; tint: Palette.violet; }
                     Text {
                         text: root.en ? "Trend: last 90 s (3 s samples)" : "走势：近 90 秒（每 3 秒采样）";
                         font-size: 9px;
-                        color: #929AA9;
+                        color: Palette.muted;
                     }
                 }
             }
@@ -874,9 +914,9 @@ export component AppWindow inherits Window {
         y: 46px;
         width: root.width - 236px;
         height: root.height - 58px;
-        background: #FFFFFF;
+        background: Palette.surface;
         border-width: 1px;
-        border-color: #E5E8EE;
+        border-color: Palette.border;
         border-radius: 16px;
         clip: true;
 
@@ -885,13 +925,13 @@ export component AppWindow inherits Window {
 
             Rectangle {
                 vertical-stretch: 1;
-                background: #FFFFFF;
+                background: Palette.surface;
 
                 // ---------- MODELS (page 0) ----------
                 if root.page == 0 : Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: #FFFFFF;
+                    background: Palette.surface;
 
                     VerticalLayout {
                         spacing: 0px;
@@ -899,7 +939,7 @@ export component AppWindow inherits Window {
                         // page header
                         Rectangle {
                             height: 76px;
-                            background: #FFFFFF;
+                            background: Palette.surface;
                             HorizontalLayout {
                                 padding-left: 28px;
                                 padding-right: 22px;
@@ -914,13 +954,13 @@ export component AppWindow inherits Window {
                                         text: root.en ? "Models" : "模型库";
                                         font-size: 24px;
                                         font-weight: 700;
-                                        color: #151A23;
+                                        color: Palette.text;
                                         overflow: elide;
                                     }
                                     Text {
                                         text: root.en ? "Load, organize and tune your local models." : "管理本地模型，载入、整理与逐项调参。";
                                         font-size: 11px;
-                                        color: #858D9C;
+                                        color: Palette.muted;
                                         overflow: elide;
                                     }
                                 }
@@ -938,14 +978,14 @@ export component AppWindow inherits Window {
                             // model list column
                             Rectangle {
                                 width: 292px;
-                                background: #FAFBFC;
+                                background: Palette.surface;
 
                                 Rectangle {
                                     x: parent.width - 1px;
                                     y: 0px;
                                     width: 1px;
                                     height: parent.height;
-                                    background: #EDF0F4;
+                                    background: Palette.bg;
                                 }
 
                                 VerticalLayout {
@@ -968,13 +1008,14 @@ export component AppWindow inherits Window {
                                                 edited => { root.search-edited(); }
                                             }
                                             Btn { label: root.sort-label; small: true; clicked => { root.sort-toggle(); } }
+                                            Btn { label: root.batch-mode ? (root.en ? "Done" : "完成") : (root.en ? "Batch" : "批量"); small: true; ghost: !root.batch-mode; clicked => { root.batch-toggle(); } }
                                         }
                                     }
 
                                     // running models
                                     if root.running.length > 0 : Rectangle {
                                         height: min(36px + root.running.length * 38px, 156px);
-                                        background: #F4F6F9;
+                                        background: Palette.bg;
 
                                         VerticalLayout {
                                             padding-top: 7px;
@@ -986,12 +1027,12 @@ export component AppWindow inherits Window {
                                             HorizontalLayout {
                                                 spacing: 6px;
                                                 cross-axis-alignment: center;
-                                                Rectangle { width: 6px; height: 6px; border-radius: 3px; background: #34A36D; }
+                                                Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Palette.ok; }
                                                 Text {
                                                     text: (root.en ? "Running · " : "运行中 · ") + root.running.length;
                                                     font-size: 10px;
                                                     font-weight: 600;
-                                                    color: #5F6878;
+                                                    color: Palette.textSub;
                                                     horizontal-stretch: 1;
                                                 }
                                             }
@@ -1009,8 +1050,8 @@ export component AppWindow inherits Window {
                                                             horizontal-stretch: 1;
                                                             spacing: 0px;
                                                             alignment: center;
-                                                            Text { text: r.name; font-size: 11px; font-weight: 600; color: #242B37; overflow: elide; }
-                                                            Text { text: r.detail; font-size: 10px; color: #7C8494; overflow: elide; }
+                                                            Text { text: r.name; font-size: 11px; font-weight: 600; color: Palette.text; overflow: elide; }
+                                                            Text { text: r.detail; font-size: 10px; color: Palette.muted; overflow: elide; }
                                                         }
                                                         Btn { label: root.en ? "Unload" : "卸下"; small: true; ghost: true; clicked => { root.running-unload(r.name); } }
                                                     }
@@ -1032,14 +1073,16 @@ export component AppWindow inherits Window {
                                                 text: root.en ? "Local models" : "本地模型";
                                                 font-size: 11px;
                                                 font-weight: 600;
-                                                color: #707988;
+                                                color: Palette.muted;
                                                 horizontal-stretch: 1;
                                                 vertical-alignment: center;
                                             }
+                                            if root.batch-mode : Btn { label: (root.en ? "Unload " : "卸下 ") + root.checked-count; small: true; ghost: true; clicked => { root.batch-unload(); } }
+                                            if root.batch-mode : Btn { label: (root.en ? "Delete " : "删除 ") + root.checked-count; small: true; ghost: true; clicked => { root.batch-delete(); } }
                                             Text {
                                                 text: root.model-count;
                                                 font-size: 10px;
-                                                color: #8D95A4;
+                                                color: Palette.muted;
                                                 vertical-alignment: center;
                                             }
                                         }
@@ -1061,22 +1104,40 @@ export component AppWindow inherits Window {
                                                     width: parent.width - 16px;
                                                     height: 58px;
                                                     border-radius: 11px;
-                                                    background: m.selected ? #FFFFFF : transparent;
+                                                    background: m.selected ? Palette.surface : transparent;
                                                     border-width: m.selected ? 1px : 0px;
-                                                    border-color: #DEE3EB;
+                                                    border-color: Palette.border;
 
-                                                    Rectangle {
+                                                    if root.batch-mode : Rectangle {
+                                                        x: 12px;
+                                                        y: (parent.height - 16px) / 2;
+                                                        width: 16px;
+                                                        height: 16px;
+                                                        border-radius: 5px;
+                                                        background: m.checked ? Palette.accent : transparent;
+                                                        border-width: 1.5px;
+                                                        border-color: m.checked ? Palette.accent : Palette.faint;
+                                                        Text {
+                                                            text: "✓";
+                                                            color: Palette.onInk;
+                                                            font-size: 10px;
+                                                            font-weight: 700;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                    if !root.batch-mode : Rectangle {
                                                         x: 13px;
                                                         y: (parent.height - 6px) / 2;
                                                         width: 6px;
                                                         height: 6px;
                                                         border-radius: 3px;
-                                                        background: m.running ? #34A36D : transparent;
+                                                        background: m.running ? Palette.ok : transparent;
                                                     }
                                                     VerticalLayout {
-                                                        x: 26px;
+                                                        x: root.batch-mode ? 38px : 26px;
                                                         y: 0px;
-                                                        width: parent.width - 40px;
+                                                        width: parent.width - (root.batch-mode ? 52px : 40px) - (root.custom-sort ? 30px : 0px);
                                                         height: parent.height;
                                                         spacing: 2px;
                                                         alignment: center;
@@ -1084,18 +1145,35 @@ export component AppWindow inherits Window {
                                                             text: m.name;
                                                             font-size: 12px;
                                                             font-weight: 600;
-                                                            color: #232A37;
+                                                            color: Palette.text;
                                                             overflow: elide;
                                                         }
                                                         Text {
                                                             text: m.meta + " · " + m.size-text;
                                                             font-size: 10px;
-                                                            color: #858D9C;
+                                                            color: Palette.muted;
                                                             overflow: elide;
                                                         }
                                                     }
                                                 }
-                                                TouchArea { mouse-cursor: pointer; clicked => { root.select-model(index); } }
+                                                if root.custom-sort : Rectangle {
+                                                    x: parent.width - 36px;
+                                                    y: 5px;
+                                                    width: 26px;
+                                                    height: 48px;
+                                                    background: transparent;
+                                                    Rectangle {
+                                                        x: 0px; y: 0px; width: 26px; height: 22px; border-radius: 6px; background: Palette.bg;
+                                                        Text { text: "▲"; font-size: 8px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.model-move(index, -1); } }
+                                                    }
+                                                    Rectangle {
+                                                        x: 0px; y: 24px; width: 26px; height: 22px; border-radius: 6px; background: Palette.bg;
+                                                        Text { text: "▼"; font-size: 8px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.model-move(index, 1); } }
+                                                    }
+                                                }
+                                                TouchArea { mouse-cursor: pointer; clicked => { if (root.batch-mode) { root.model-check(index); } else { root.select-model(index); } } }
                                             }
                                             if root.models.length == 0 : VerticalLayout {
                                                 padding: 18px;
@@ -1104,12 +1182,12 @@ export component AppWindow inherits Window {
                                                     text: root.en ? "No models found" : "没有找到模型";
                                                     font-size: 12px;
                                                     font-weight: 600;
-                                                    color: #4C5565;
+                                                    color: Palette.textSub;
                                                 }
                                                 Text {
                                                     text: root.en ? "Download one or import a GGUF file." : "下载一个模型，或导入 GGUF 文件。";
                                                     font-size: 11px;
-                                                    color: #8790A0;
+                                                    color: Palette.muted;
                                                     wrap: TextWrap.word-wrap;
                                                 }
                                             }
@@ -1121,7 +1199,7 @@ export component AppWindow inherits Window {
                             // model detail pane
                             Rectangle {
                                 horizontal-stretch: 1;
-                                background: #FFFFFF;
+                                background: Palette.surface;
 
                                 if root.selected-name == "" : VerticalLayout {
                                     alignment: center;
@@ -1131,13 +1209,13 @@ export component AppWindow inherits Window {
                                         text: root.en ? "Select a model" : "选择一个模型";
                                         font-size: 18px;
                                         font-weight: 600;
-                                        color: #313846;
+                                        color: Palette.textSub;
                                         horizontal-alignment: center;
                                     }
                                     Text {
                                         text: root.en ? "Load, copy, rename, delete and tune parameters, or jump into chat." : "从左侧选择模型，载入、复制、改名、删除、调参或直接对话。";
                                         font-size: 12px;
-                                        color: #8690A0;
+                                        color: Palette.muted;
                                         horizontal-alignment: center;
                                         wrap: TextWrap.word-wrap;
                                     }
@@ -1166,13 +1244,13 @@ export component AppWindow inherits Window {
                                                     text: root.selected-name;
                                                     font-size: 22px;
                                                     font-weight: 700;
-                                                    color: #151A23;
+                                                    color: Palette.text;
                                                     overflow: elide;
                                                 }
                                                 Text {
                                                     text: root.en ? "Per-model controls and request parameters" : "单模型控制与请求参数";
                                                     font-size: 11px;
-                                                    color: #858D9C;
+                                                    color: Palette.muted;
                                                 }
                                             }
                                             StatusPill {
@@ -1212,28 +1290,29 @@ export component AppWindow inherits Window {
                                             spacing: 7px;
                                             SectionHead { text: root.en ? "Capabilities" : "能力标记"; }
                                             HintText { text: root.en ? "Defaults come from Ollama; manual changes are remembered per model." : "默认按 Ollama 自报，手动切换后会记住；只保留开 / 关两态。"; }
+                                            if root.caps.length == 0 : HintText { text: root.en ? "Ollama doesn't report any extra capability for this model (text chat only)." : "Ollama 没有报告这个模型的额外能力（纯文本对话）。"; }
                                             HorizontalLayout {
                                                 spacing: 10px;
                                                 cross-axis-alignment: start;
-                                                for c[index] in root.caps : Rectangle {
+                                                for c in root.caps : Rectangle {
                                                     width: 170px;
                                                     height: 76px;
                                                     border-radius: 12px;
-                                                    background: #FAFBFC;
+                                                    background: Palette.surface;
                                                     border-width: 1px;
-                                                    border-color: #ECEFF4;
+                                                    border-color: Palette.border;
                                                     VerticalLayout {
                                                         padding-left: 11px;
                                                         padding-right: 11px;
                                                         padding-top: 9px;
                                                         padding-bottom: 9px;
                                                         spacing: 5px;
-                                                        Text { text: c.name; font-size: 12px; font-weight: 600; color: #2A3140; overflow: elide; }
+                                                        Text { text: c.name; font-size: 12px; font-weight: 600; color: Palette.text; overflow: elide; }
                                                         HorizontalLayout {
                                                             spacing: 5px;
                                                             cross-axis-alignment: center;
-                                                            Chip { label: root.en ? "On" : "开"; selected: c.on; clicked => { root.cap-toggle(index); } }
-                                                            Chip { label: root.en ? "Off" : "关"; selected: !c.on; clicked => { root.cap-toggle(index); } }
+                                                            Chip { label: root.en ? "On" : "开"; selected: c.on; clicked => { root.cap-toggle(c.idx); } }
+                                                            Chip { label: root.en ? "Off" : "关"; selected: !c.on; clicked => { root.cap-toggle(c.idx); } }
                                                         }
                                                     }
                                                 }
@@ -1248,13 +1327,13 @@ export component AppWindow inherits Window {
                                             if root.params-changed > 0 : Text {
                                                 text: root.en ? root.params-changed + " changed" : "已改动 " + root.params-changed + " 项";
                                                 font-size: 11px;
-                                                color: #A66A16;
+                                                color: Palette.warn;
                                                 vertical-alignment: center;
                                             }
                                             Text {
                                                 text: root.en ? "Show hints" : "显示说明";
                                                 font-size: 11px;
-                                                color: #6D7686;
+                                                color: Palette.textSub;
                                                 vertical-alignment: center;
                                             }
                                             PillSwitch { checked <=> root.show-param-desc; toggled(v) => { root.param-desc-toggle(v); } }
@@ -1267,7 +1346,7 @@ export component AppWindow inherits Window {
                                                 spacing: 0px;
                                                 for p in root.params : Rectangle {
                                                     border-radius: 10px;
-                                                    background: p.changed ? #FFF9E8 : transparent;
+                                                    background: p.changed ? Palette.bg : transparent;
                                                     VerticalLayout {
                                                         padding-top: 9px;
                                                         padding-bottom: 9px;
@@ -1283,7 +1362,7 @@ export component AppWindow inherits Window {
                                                                 width: 138px;
                                                                 text: root.en ? p.label-en : p.label-zh;
                                                                 font-size: 12px;
-                                                                color: #2B3240;
+                                                                color: Palette.text;
                                                                 vertical-alignment: center;
                                                                 overflow: elide;
                                                             }
@@ -1291,8 +1370,8 @@ export component AppWindow inherits Window {
                                                                 width: 18px;
                                                                 height: 18px;
                                                                 border-radius: 9px;
-                                                                background: #E9ECF2;
-                                                                Text { text: "?"; font-size: 10px; color: #6D7686; horizontal-alignment: center; vertical-alignment: center; }
+                                                                background: Palette.bg;
+                                                                Text { text: "?"; font-size: 10px; color: Palette.textSub; horizontal-alignment: center; vertical-alignment: center; }
                                                                 TouchArea { mouse-cursor: pointer; clicked => { root.param-desc-toggle(!root.show-param-desc); } }
                                                             }
                                                             SoftInput {
@@ -1306,7 +1385,7 @@ export component AppWindow inherits Window {
                                                             if p.changed : Text {
                                                                 text: (root.en ? "was " : "原 ") + p.original;
                                                                 font-size: 11px;
-                                                                color: #A66A16;
+                                                                color: Palette.warn;
                                                                 vertical-alignment: center;
                                                                 overflow: elide;
                                                             }
@@ -1321,7 +1400,7 @@ export component AppWindow inherits Window {
                                                             if p.reload : Text {
                                                                 text: root.en ? "reloads model" : "重载模型";
                                                                 font-size: 10px;
-                                                                color: #929AA9;
+                                                                color: Palette.muted;
                                                                 vertical-alignment: center;
                                                             }
                                                         }
@@ -1331,7 +1410,7 @@ export component AppWindow inherits Window {
                                                             Text {
                                                                 text: root.en ? p.desc-en : p.desc-zh;
                                                                 font-size: 11px;
-                                                                color: #838C9C;
+                                                                color: Palette.muted;
                                                                 horizontal-stretch: 1;
                                                                 wrap: TextWrap.word-wrap;
                                                             }
@@ -1360,7 +1439,7 @@ export component AppWindow inherits Window {
                 if root.page == 1 : Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: #FFFFFF;
+                    background: Palette.surface;
                     clip: true;
 
                     VerticalLayout {
@@ -1369,7 +1448,7 @@ export component AppWindow inherits Window {
                         // header
                         Rectangle {
                             height: 64px;
-                            background: #FFFFFF;
+                            background: Palette.surface;
                             HorizontalLayout {
                                 padding-left: 28px;
                                 padding-right: 24px;
@@ -1381,7 +1460,7 @@ export component AppWindow inherits Window {
                                     text: root.en ? "Chat" : "对话";
                                     font-size: 24px;
                                     font-weight: 700;
-                                    color: #151A23;
+                                    color: Palette.text;
                                     vertical-alignment: center;
                                     overflow: elide;
                                 }
@@ -1389,9 +1468,9 @@ export component AppWindow inherits Window {
                                     width: 280px;
                                     height: 34px;
                                     border-radius: 9px;
-                                    background: #F2F4F7;
+                                    background: Palette.bg;
                                     border-width: 1px;
-                                    border-color: #E4E8EF;
+                                    border-color: Palette.border;
 
                                     Text {
                                         x: 12px;
@@ -1400,7 +1479,7 @@ export component AppWindow inherits Window {
                                         text: root.chat-model-index >= 0 && root.chat-model-index < root.chat-models.length ? root.chat-models[root.chat-model-index] : "";
                                         font-size: 12px;
                                         font-weight: 600;
-                                        color: #242B37;
+                                        color: Palette.text;
                                         vertical-alignment: center;
                                         overflow: elide;
                                     }
@@ -1412,7 +1491,7 @@ export component AppWindow inherits Window {
                                         font-size: 11px;
                                         font-weight: 700;
                                         font-family: "Segoe UI";
-                                        color: #747D8D;
+                                        color: Palette.muted;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
                                     }
@@ -1423,18 +1502,18 @@ export component AppWindow inherits Window {
                                 Text {
                                     text: root.chat-status;
                                     font-size: 11px;
-                                    color: #858D9C;
+                                    color: Palette.muted;
                                     vertical-alignment: center;
                                     overflow: elide;
                                 }
                             }
-                            Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: #F0F2F5; }
+                            Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Palette.bg; }
                         }
 
                         // messages
                         if root.chat-msgs.length == 0 : Rectangle {
                             vertical-stretch: 1;
-                            background: #FFFFFF;
+                            background: Palette.surface;
 
                             VerticalLayout {
                                 alignment: center;
@@ -1444,13 +1523,13 @@ export component AppWindow inherits Window {
                                     text: root.en ? "Start a conversation" : "开始新的对话";
                                     font-size: 18px;
                                     font-weight: 600;
-                                    color: #343B49;
+                                    color: Palette.textSub;
                                     horizontal-alignment: center;
                                 }
                                 Text {
                                     text: root.en ? "Pick a model above and send a message. Everything stays local." : "选择上方模型后发送消息，所有推理都在本机完成。";
                                     font-size: 12px;
-                                    color: #858E9E;
+                                    color: Palette.muted;
                                     horizontal-alignment: center;
                                     wrap: TextWrap.word-wrap;
                                 }
@@ -1475,9 +1554,9 @@ export component AppWindow inherits Window {
                                         width: min(parent.width * 0.74, min(680px, max(130px, msg.chars * 15px + 34px)));
                                         height: bubble-body.preferred-height + 2px;
                                         border-radius: 14px;
-                                        background: msg.role == "user" ? #242B38 : #F6F7F9;
+                                        background: msg.role == "user" ? Palette.ink : Palette.surface;
                                         border-width: msg.role == "user" ? 0px : 1px;
-                                        border-color: #EBEEF3;
+                                        border-color: Palette.border;
                                         bubble-body := VerticalLayout {
                                             padding-left: 14px;
                                             padding-right: 14px;
@@ -1489,12 +1568,12 @@ export component AppWindow inherits Window {
                                                 text: msg.role == "user" ? (root.en ? "You" : "你") : (root.en ? "Model" : "模型");
                                                 font-size: 10px;
                                                 font-weight: 600;
-                                                color: msg.role == "user" ? #B9C2D2 : #8A92A1;
+                                                color: msg.role == "user" ? Palette.faint : Palette.muted;
                                             }
                                             Text {
                                                 text: msg.content;
                                                 font-size: 13px;
-                                                color: msg.role == "user" ? #FFFFFF : #202633;
+                                                color: msg.role == "user" ? Palette.onInk : Palette.text;
                                                 wrap: TextWrap.word-wrap;
                                             }
                                         }
@@ -1506,8 +1585,8 @@ export component AppWindow inherits Window {
                         // composer
                         Rectangle {
                             height: 136px;
-                            background: #FFFFFF;
-                            Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: #F0F2F5; }
+                            background: Palette.surface;
+                            Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Palette.bg; }
                             VerticalLayout {
                                 padding-left: 24px;
                                 padding-right: 24px;
@@ -1518,9 +1597,9 @@ export component AppWindow inherits Window {
                                 Rectangle {
                                     vertical-stretch: 1;
                                     border-radius: 13px;
-                                    background: #FAFBFC;
+                                    background: Palette.surface;
                                     border-width: 1px;
-                                    border-color: #E4E8EF;
+                                    border-color: Palette.border;
 
                                     SoftArea {
                                         x: 2px;
@@ -1540,7 +1619,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         text: root.en ? "Ollama chat · local" : "Ollama 对话 · 本地";
                                         font-size: 10px;
-                                        color: #929AA9;
+                                        color: Palette.muted;
                                         vertical-alignment: center;
                                         horizontal-stretch: 1;
                                     }
@@ -1556,13 +1635,13 @@ export component AppWindow inherits Window {
                 if root.page == 2 : Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: #FFFFFF;
+                    background: Palette.surface;
 
                     VerticalLayout {
                         spacing: 0px;
                         Rectangle {
                             height: 76px;
-                            background: #FFFFFF;
+                            background: Palette.surface;
                             HorizontalLayout {
                                 padding-left: 28px;
                                 padding-right: 24px;
@@ -1572,8 +1651,8 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     spacing: 3px;
                                     alignment: center;
-                                    Text { text: root.en ? "Service" : "服务"; font-size: 24px; font-weight: 700; color: #151A23; }
-                                    Text { text: root.en ? "Background service control and startup options." : "后台 Ollama 服务的运行状态与启动选项。"; font-size: 11px; color: #858D9C; }
+                                    Text { text: root.en ? "Service" : "服务"; font-size: 24px; font-weight: 700; color: Palette.text; }
+                                    Text { text: root.en ? "Background service control and startup options." : "后台 Ollama 服务的运行状态与启动选项。"; font-size: 11px; color: Palette.muted; }
                                 }
                                 StatusPill {
                                     label: root.status-online ? (root.en ? "Online" : "在线") : (root.en ? "Offline" : "未连接");
@@ -1622,7 +1701,7 @@ export component AppWindow inherits Window {
                                         if root.svc-task != "" : Text {
                                             text: root.svc-task;
                                             font-size: 12px;
-                                            color: #A66A16;
+                                            color: Palette.warn;
                                             wrap: TextWrap.word-wrap;
                                         }
                                     }
@@ -1646,32 +1725,32 @@ export component AppWindow inherits Window {
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 2px;
-                                                Text { text: root.en ? "Start Ollama when panel opens" : "打开面板时自动启动 Ollama"; font-size: 12px; color: #252C38; }
-                                                Text { text: root.en ? "Runs hidden in the background; reuses an already running service." : "在后台静默启动，不弹出任何窗口；服务已在线时直接复用。"; font-size: 11px; color: #858D9C; height: 16px; overflow: elide; }
+                                                Text { text: root.en ? "Start Ollama when panel opens" : "打开面板时自动启动 Ollama"; font-size: 12px; color: Palette.text; }
+                                                Text { text: root.en ? "Runs hidden in the background; reuses an already running service." : "在后台静默启动，不弹出任何窗口；服务已在线时直接复用。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
                                             }
                                             PillSwitch { checked <=> root.auto-start-open; toggled(v) => { root.auto-start-open-toggle(v); } }
                                         }
-                                        Rectangle { height: 1px; background: #EDF0F4; }
+                                        Rectangle { height: 1px; background: Palette.bg; }
                                         HorizontalLayout {
                                             spacing: 10px;
                                             cross-axis-alignment: center;
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 2px;
-                                                Text { text: root.en ? "Stop Ollama when panel closes" : "关闭面板时关闭 Ollama 服务"; font-size: 12px; color: #252C38; }
-                                                Text { text: root.en ? "On: closing the panel also stops the background Ollama service. Off: the service keeps running." : "开：关掉面板时一并停掉后台 Ollama 服务；关：服务继续在后台跑。"; font-size: 11px; color: #858D9C; height: 16px; overflow: elide; }
+                                                Text { text: root.en ? "Stop Ollama when panel closes" : "关闭面板时关闭 Ollama 服务"; font-size: 12px; color: Palette.text; }
+                                                Text { text: root.en ? "On: closing the panel also stops the background Ollama service. Off: the service keeps running." : "开：关掉面板时一并停掉后台 Ollama 服务；关：服务继续在后台跑。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
                                             }
                                             PillSwitch { checked <=> root.stop-engine-on-close; toggled(v) => { root.stop-on-close-toggle(v); } }
                                         }
-                                        Rectangle { height: 1px; background: #EDF0F4; }
+                                        Rectangle { height: 1px; background: Palette.bg; }
                                         HorizontalLayout {
                                             spacing: 10px;
                                             cross-axis-alignment: center;
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 2px;
-                                                Text { text: root.en ? "Start with Windows" : "开机自启"; font-size: 12px; color: #252C38; }
-                                                Text { text: root.en ? "Opens this panel at sign-in and starts Ollama in the background." : "登录 Windows 时打开控制面板，并自动在后台启动 Ollama 服务。"; font-size: 11px; color: #858D9C; height: 16px; overflow: elide; }
+                                                Text { text: root.en ? "Start with Windows" : "开机自启"; font-size: 12px; color: Palette.text; }
+                                                Text { text: root.en ? "Opens this panel at sign-in and starts Ollama in the background." : "登录 Windows 时打开控制面板，并自动在后台启动 Ollama 服务。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
                                             }
                                             PillSwitch { checked <=> root.autostart; toggled(v) => { root.svc-autostart-toggle(v); } }
                                         }
@@ -1687,13 +1766,13 @@ export component AppWindow inherits Window {
                 if root.page == 3 : Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: #FFFFFF;
+                    background: Palette.surface;
 
                     VerticalLayout {
                         spacing: 0px;
                         Rectangle {
                             height: 76px;
-                            background: #FFFFFF;
+                            background: Palette.surface;
                             HorizontalLayout {
                                 padding-left: 28px;
                                 padding-right: 24px;
@@ -1702,8 +1781,8 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     spacing: 3px;
                                     alignment: center;
-                                    Text { text: root.en ? "Settings" : "全局设置"; font-size: 24px; font-weight: 700; color: #151A23; }
-                                    Text { text: root.en ? "Connection, model storage, LAN access and inference options." : "连接、模型存放、局域网访问与推理加速。"; font-size: 11px; color: #858D9C; }
+                                    Text { text: root.en ? "Settings" : "全局设置"; font-size: 24px; font-weight: 700; color: Palette.text; }
+                                    Text { text: root.en ? "Connection, model storage, LAN access and inference options." : "连接、模型存放、局域网访问与推理加速。"; font-size: 11px; color: Palette.muted; }
                                 }
                             }
                         }
@@ -1737,7 +1816,7 @@ export component AppWindow inherits Window {
                                             FieldLabel { text: root.en ? "Port" : "端口"; }
                                             SoftInput { width: 112px; height: 30px; text <=> root.set-port; font-size: 12px; font-family: "Consolas"; }
                                             Btn { label: root.en ? "Apply port" : "换过去"; small: true; active: !root.set-busy; clicked => { root.settings-save-port(); } }
-                                            Text { text: root.set-host; font-size: 11px; font-family: "Consolas"; color: #858D9C; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                            Text { text: root.set-host; font-size: 11px; font-family: "Consolas"; color: Palette.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                                         }
                                         HintText { text: root.en ? "Port range 1025–65535 and must be free. Ollama restarts automatically; failures roll back." : "端口范围 1025–65535，且不能被占用；切换会重启 Ollama，失败自动还原。"; }
                                         HorizontalLayout {
@@ -1770,9 +1849,9 @@ export component AppWindow inherits Window {
                                         alignment: start;
                                         SectionHead { text: root.en ? "Model storage" : "模型存放"; }
                                         Rectangle {
-                                            background: #FFFFFF;
+                                            background: Palette.surface;
                                             border-width: 1px;
-                                            border-color: #EDF0F4;
+                                            border-color: Palette.border;
                                             border-radius: 9px;
                                             height: storage-info.preferred-height + 18px;
                                             storage-info := Text {
@@ -1781,7 +1860,7 @@ export component AppWindow inherits Window {
                                                 width: parent.width - 22px;
                                                 text: root.set-models-info;
                                                 font-size: 11px;
-                                                color: #4F5868;
+                                                color: Palette.textSub;
                                                 wrap: TextWrap.word-wrap;
                                             }
                                         }
@@ -1806,7 +1885,7 @@ export component AppWindow inherits Window {
                                             Btn { label: root.en ? "Change path only" : "只改路径"; small: true; active: !root.set-busy; clicked => { root.settings-apply-dir(false); } }
                                         }
                                         HintText { text: root.en ? "Default is <program folder>\\models, so removing the program folder removes models too. Moving copies first, verifies file counts and keeps the old folder." : "默认存放在程序目录里的 models 文件夹，删程序文件夹即一并清掉。搬过去会先复制并核对文件数，旧文件夹原封不动；只改路径不复制文件。"; }
-                                        if root.set-task != "" : Text { text: root.set-task; font-size: 12px; color: #A66A16; wrap: TextWrap.word-wrap; }
+                                        if root.set-task != "" : Text { text: root.set-task; font-size: 12px; color: Palette.warn; wrap: TextWrap.word-wrap; }
                                     }
                                 }
 
@@ -1824,13 +1903,13 @@ export component AppWindow inherits Window {
                                         HorizontalLayout {
                                             spacing: 10px;
                                             cross-axis-alignment: center;
-                                            Text { text: root.en ? "Allow devices on the same Wi-Fi" : "允许局域网里的手机访问"; font-size: 12px; color: #252C38; horizontal-stretch: 1; vertical-alignment: center; }
+                                            Text { text: root.en ? "Allow devices on the same Wi-Fi" : "允许局域网里的手机访问"; font-size: 12px; color: Palette.text; horizontal-stretch: 1; vertical-alignment: center; }
                                             PillSwitch { checked <=> root.set-lan; toggled(v) => { root.settings-lan-toggle(v); } }
                                         }
                                         if root.lan-url != "" : Rectangle {
-                                            background: #FFFFFF;
+                                            background: Palette.surface;
                                             border-width: 1px;
-                                            border-color: #EDF0F4;
+                                            border-color: Palette.border;
                                             border-radius: 9px;
                                             height: lan-box.preferred-height + 20px;
                                             lan-box := VerticalLayout {
@@ -1838,8 +1917,8 @@ export component AppWindow inherits Window {
                                                 y: 10px;
                                                 width: parent.width - 22px;
                                                 spacing: 4px;
-                                                Text { text: root.en ? "Use this on your phone" : "手机填这个地址"; font-size: 11px; font-weight: 600; color: #3E4756; }
-                                                Text { text: root.lan-url; font-size: 12px; font-family: "Consolas"; color: #202633; wrap: TextWrap.word-wrap; }
+                                                Text { text: root.en ? "Use this on your phone" : "手机填这个地址"; font-size: 11px; font-weight: 600; color: Palette.textSub; }
+                                                Text { text: root.lan-url; font-size: 12px; font-family: "Consolas"; color: Palette.text; wrap: TextWrap.word-wrap; }
                                             }
                                         }
                                         HintText { text: root.en ? "No password: any device on the same LAN segment can call, delete or pull models. When enabling, Windows firewall only allows your local subnet (requires administrator approval). Enable only on trusted Wi-Fi and turn it off afterwards." : "没有密码：同一网段下任何设备都能调用、删除或下载模型。开启时只放行本机所在网段，需要管理员批准防火墙规则；请只在可信网络开启，用完关掉。"; }
@@ -1897,8 +1976,29 @@ export component AppWindow inherits Window {
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 spacing: 2px;
-                                                Text { text: root.en ? "Detailed engine log (OLLAMA_DEBUG=1)" : "引擎详细日志（OLLAMA_DEBUG=1）"; font-size: 12px; color: #252C38; }
-                                                Text { text: root.en ? "Writes verbose Ollama output to data\\logs\\engine.log. Takes effect after restarting Ollama." : "把更详细的 Ollama 输出写进 data\\logs\\engine.log，改完会自动重启 Ollama。"; font-size: 11px; color: #858D9C; height: 16px; overflow: elide; }
+                                                Text { text: root.en ? "Dark theme" : "深色主题"; font-size: 12px; color: Palette.text; }
+                                                Text { text: root.en ? "Use the dark color scheme for the whole panel; takes effect immediately." : "整个面板换成深色配色，切换后立即生效。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
+                                            }
+                                            PillSwitch { checked <=> root.dark; toggled(v) => { root.settings-dark-toggle(v); } }
+                                        }                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            cross-axis-alignment: center;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                Text { text: root.en ? "Minimize to tray on close" : "关闭窗口时最小化到系统托盘"; font-size: 12px; color: Palette.text; }
+                                                Text { text: root.en ? "The close button hides the panel into the tray; right-click the tray icon to show it, start/stop Ollama or exit." : "点关闭按钮只隐藏到托盘；右键托盘图标可显示面板、启动/停止 Ollama 或退出。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
+                                            }
+                                            PillSwitch { checked <=> root.tray-on-close; toggled(v) => { root.settings-tray-on-close-toggle(v); } }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            cross-axis-alignment: center;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                Text { text: root.en ? "Detailed engine log (OLLAMA_DEBUG=1)" : "引擎详细日志（OLLAMA_DEBUG=1）"; font-size: 12px; color: Palette.text; }
+                                                Text { text: root.en ? "Writes verbose Ollama output to data\\logs\\engine.log. Takes effect after restarting Ollama." : "把更详细的 Ollama 输出写进 data\\logs\\engine.log，改完会自动重启 Ollama。"; font-size: 11px; color: Palette.muted; height: 16px; overflow: elide; }
                                             }
                                             PillSwitch { checked <=> root.debug-log; toggled(v) => { root.settings-debug-log-toggle(v); } }
                                         }
@@ -1931,7 +2031,7 @@ export component AppWindow inherits Window {
                                             Btn { label: root.en ? "Restart Ollama" : "重启 Ollama"; small: true; active: !root.set-busy; clicked => { root.settings-restart(); } }
                                             Btn { label: root.en ? "Download folder" : "下载目录"; small: true; clicked => { root.settings-download-dir-browse(); } }
                                         }
-                                        Text { text: root.set-download-dir; font-size: 11px; font-family: "Consolas"; color: #858D9C; wrap: TextWrap.word-wrap; }
+                                        Text { text: root.set-download-dir; font-size: 11px; font-family: "Consolas"; color: Palette.muted; wrap: TextWrap.word-wrap; }
                                     }
                                 }
 
@@ -1964,13 +2064,13 @@ export component AppWindow inherits Window {
                 if root.page == 4 : Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: #FFFFFF;
+                    background: Palette.surface;
 
                     VerticalLayout {
                         spacing: 0px;
                         Rectangle {
                             height: 76px;
-                            background: #FFFFFF;
+                            background: Palette.surface;
                             HorizontalLayout {
                                 padding-left: 28px;
                                 padding-right: 24px;
@@ -1980,8 +2080,8 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     spacing: 3px;
                                     alignment: center;
-                                    Text { text: root.en ? "Logs" : "日志"; font-size: 24px; font-weight: 700; color: #151A23; }
-                                    Text { text: root.log-meta; font-size: 11px; font-family: "Consolas"; color: #858D9C; overflow: elide; }
+                                    Text { text: root.en ? "Logs" : "日志"; font-size: 24px; font-weight: 700; color: Palette.text; }
+                                    Text { text: root.log-meta; font-size: 11px; font-family: "Consolas"; color: Palette.muted; overflow: elide; }
                                 }
                                 Btn { label: root.en ? "Refresh" : "刷新"; small: true; clicked => { root.logs-refresh(); } }
                                 Btn { label: root.en ? "Export" : "导出"; small: true; clicked => { root.logs-export(); } }
@@ -1996,9 +2096,9 @@ export component AppWindow inherits Window {
                                 y: 2px;
                                 width: parent.width - 56px;
                                 height: parent.height - 26px;
-                                background: #121821;
+                                background: Palette.ink;
                                 border-width: 1px;
-                                border-color: #202A3A;
+                                border-color: Palette.borderStrong;
                                 border-radius: 12px;
                                 clip: true;
 
@@ -2019,8 +2119,8 @@ export component AppWindow inherits Window {
                                         text: root.log-text;
                                         font-size: 12px;
                                         font-family: "Consolas";
-                                        color: #D6DFEC;
-                                        selection-background-color: #37506F;
+                                        color: Palette.muted;
+                                        selection-background-color: Palette.selection;
                                         selection-foreground-color: #FFFFFF;
                                         accessible-role: none;
                                     }
@@ -2028,7 +2128,7 @@ export component AppWindow inherits Window {
                                 if root.log-text == "" : Text {
                                     text: root.en ? "No log output yet." : "暂无日志输出";
                                     font-size: 12px;
-                                    color: #6F7C90;
+                                    color: Palette.muted;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
@@ -2041,13 +2141,13 @@ export component AppWindow inherits Window {
                 if root.page == 5 : Rectangle {
                     width: parent.width;
                     height: parent.height;
-                    background: #FFFFFF;
+                    background: Palette.surface;
 
                     VerticalLayout {
                         spacing: 0px;
                         Rectangle {
                             height: 76px;
-                            background: #FFFFFF;
+                            background: Palette.surface;
                             HorizontalLayout {
                                 padding-left: 28px;
                                 padding-right: 24px;
@@ -2056,8 +2156,8 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     spacing: 3px;
                                     alignment: center;
-                                    Text { text: root.en ? "Engine" : "引擎"; font-size: 24px; font-weight: 700; color: #151A23; }
-                                    Text { text: root.en ? "Bundled Ollama runtime and official updates." : "内置 Ollama 运行时与官方版本更新。"; font-size: 11px; color: #858D9C; }
+                                    Text { text: root.en ? "Engine" : "引擎"; font-size: 24px; font-weight: 700; color: Palette.text; }
+                                    Text { text: root.en ? "Bundled Ollama runtime and official updates." : "内置 Ollama 运行时与官方版本更新。"; font-size: 11px; color: Palette.muted; }
                                 }
                             }
                         }
@@ -2100,25 +2200,25 @@ export component AppWindow inherits Window {
                                         if root.engine-latest != "—" : Text {
                                             text: (root.en ? "Official latest: " : "官方最新：") + root.engine-latest;
                                             font-size: 12px;
-                                            color: #3F4756;
+                                            color: Palette.textSub;
                                         }
                                         if root.engine-busy : Rectangle {
                                             height: 8px;
                                             border-radius: 4px;
-                                            background: #E8EBF0;
+                                            background: Palette.surfaceAlt;
                                             Rectangle {
                                                 x: 0px;
                                                 y: 0px;
                                                 height: parent.height;
                                                 border-radius: 4px;
                                                 width: max(0px, parent.width * clamp(root.engine-progress, 0.0, 1.0));
-                                                background: #3C6DDF;
+                                                background: Palette.accent;
                                             }
                                         }
                                         if root.engine-update-msg != "" : Text {
                                             text: root.engine-update-msg;
                                             font-size: 12px;
-                                            color: #747D8D;
+                                            color: Palette.muted;
                                             wrap: TextWrap.word-wrap;
                                         }
                                         HintText { text: root.en ? "The portable bundle keeps the official Ollama engine (CPU + Vulkan slim build) and follows official releases with SHA-256 verification, atomic switch and rollback." : "便携包内置官方 Ollama 引擎（CPU + Vulkan 混合精简版），跟随官方发布更新，带 SHA-256 校验、原子切换与失败回滚，不修改官方引擎本体。"; }
@@ -2156,20 +2256,20 @@ export component AppWindow inherits Window {
                                         if root.panel-busy : Rectangle {
                                             height: 8px;
                                             border-radius: 4px;
-                                            background: #E8EBF0;
+                                            background: Palette.surfaceAlt;
                                             Rectangle {
                                                 x: 0px;
                                                 y: 0px;
                                                 height: parent.height;
                                                 border-radius: 4px;
                                                 width: max(0px, parent.width * clamp(root.panel-progress, 0.0, 1.0));
-                                                background: #3C6DDF;
+                                                background: Palette.accent;
                                             }
                                         }
                                         if root.panel-msg != "" : Text {
                                             text: root.panel-msg;
                                             font-size: 12px;
-                                            color: #747D8D;
+                                            color: Palette.muted;
                                             wrap: TextWrap.word-wrap;
                                         }
                                         if root.panel-has-update && root.panel-has-asset : HorizontalLayout {
@@ -2189,8 +2289,8 @@ export component AppWindow inherits Window {
             // subtle status / notice strip
             Rectangle {
                 height: 28px;
-                background: #FAFBFC;
-                Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: #F0F2F5; }
+                background: Palette.surface;
+                Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Palette.bg; }
                 Text {
                     x: 24px;
                     y: 0px;
@@ -2198,7 +2298,7 @@ export component AppWindow inherits Window {
                     height: parent.height;
                     text: root.notice != "" ? root.notice : (root.en ? "Ready" : "就绪");
                     font-size: 11px;
-                    color: root.notice != "" ? #5F6878 : #9AA2B0;
+                    color: root.notice != "" ? Palette.textSub : Palette.muted;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -2220,10 +2320,10 @@ export component AppWindow inherits Window {
             y: (parent.height - self.height) / 2;
             width: 640px;
             height: min(root.height - 96px, 196px + root.recs.length * 120px);
-            background: #FFFFFF;
+            background: Palette.surface;
             border-radius: 18px;
             border-width: 1px;
-            border-color: #E3E7EE;
+            border-color: Palette.border;
             drop-shadow-blur: 30px;
             drop-shadow-offset-y: 10px;
             drop-shadow-color: #33000000;
@@ -2238,16 +2338,16 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 3px;
-                        Text { text: (root.en ? "Parameter recommendation · " : "参数推荐 · ") + root.selected-name; font-size: 17px; font-weight: 600; color: #171C25; overflow: elide; }
-                        Text { text: root.en ? "Only this model is recommended. Pick one tier to write its values." : "只推荐当前这一个模型；选一档即可写入该模型的参数。"; font-size: 11px; color: #858D9C; wrap: TextWrap.word-wrap; }
+                        Text { text: (root.en ? "Parameter recommendation · " : "参数推荐 · ") + root.selected-name; font-size: 17px; font-weight: 600; color: Palette.text; overflow: elide; }
+                        Text { text: root.en ? "Only this model is recommended. Pick one tier to write its values." : "只推荐当前这一个模型；选一档即可写入该模型的参数。"; font-size: 11px; color: Palette.muted; wrap: TextWrap.word-wrap; }
                     }
                     Btn { label: root.en ? "Re-estimate" : "重新扫描"; small: true; clicked => { root.recalc-recommend(); } }
                     Btn { label: root.en ? "Close" : "关闭"; small: true; ghost: true; clicked => { root.close-recommend(); } }
                 }
                 Rectangle {
-                    background: #F7F8FA;
+                    background: Palette.bg;
                     border-width: 1px;
-                    border-color: #ECEFF4;
+                    border-color: Palette.border;
                     border-radius: 10px;
                     height: banner-text.preferred-height + 20px;
                     banner-text := Text {
@@ -2256,7 +2356,7 @@ export component AppWindow inherits Window {
                         width: parent.width - 24px;
                         text: root.rec-banner;
                         font-size: 12px;
-                        color: #4F5868;
+                        color: Palette.textSub;
                         wrap: TextWrap.word-wrap;
                     }
                 }
@@ -2271,9 +2371,9 @@ export component AppWindow inherits Window {
                             height: 114px;
                             width: rec-sv.visible-width - 4px;
                             border-width: 1px;
-                            border-color: t.blocked ? #F0B4BB : #E7EAF0;
+                            border-color: t.blocked ? Palette.dangerSoft : Palette.faint;
                             border-radius: 12px;
-                            background: t.blocked ? #FFF7F8 : #FFFFFF;
+                            background: t.blocked ? Palette.bg : Palette.surface;
                             rec-card := VerticalLayout {
                                 x: 0px;
                                 y: 0px;
@@ -2289,10 +2389,10 @@ export component AppWindow inherits Window {
                                     height: 30px;
                                     spacing: 8px;
                                     cross-axis-alignment: center;
-                                    Text { text: root.en ? t.name-en : t.name-zh; font-size: 13px; font-weight: 600; color: t.blocked ? #A5313D : #202633; horizontal-stretch: 1; overflow: elide; }
+                                    Text { text: root.en ? t.name-en : t.name-zh; font-size: 13px; font-weight: 600; color: t.blocked ? Palette.danger : Palette.text; horizontal-stretch: 1; overflow: elide; }
                                     Btn { label: root.en ? "Apply this tier" : "应用此档"; small: true; primary: !t.blocked; active: !t.blocked; clicked => { root.apply-rec(t.key); } }
                                 }
-                                Text { text: root.en ? t.detail-en : t.detail-zh; font-size: 11px; color: t.blocked ? #A5313D : #697384; wrap: TextWrap.word-wrap; height: 50px; vertical-alignment: top; }
+                                Text { text: root.en ? t.detail-en : t.detail-zh; font-size: 11px; color: t.blocked ? Palette.danger : Palette.textSub; wrap: TextWrap.word-wrap; height: 50px; vertical-alignment: top; }
                             }
                         }
                     }
@@ -2315,10 +2415,10 @@ export component AppWindow inherits Window {
             y: (parent.height - self.height) / 2;
             width: root.dialog-kind == 6 ? 720px : 500px;
             height: root.dialog-kind == 6 ? min(root.height - 96px, 620px) : dlg-content.preferred-height + 2px;
-            background: #FFFFFF;
+            background: Palette.surface;
             border-radius: 18px;
             border-width: 1px;
-            border-color: #E3E7EE;
+            border-color: Palette.border;
             drop-shadow-blur: 30px;
             drop-shadow-offset-y: 10px;
             drop-shadow-color: #33000000;
@@ -2332,10 +2432,10 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     cross-axis-alignment: center;
-                    Text { text: root.dialog-title; font-size: 17px; font-weight: 600; color: #171C25; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: root.dialog-title; font-size: 17px; font-weight: 600; color: Palette.text; horizontal-stretch: 1; overflow: elide; }
                     Btn { label: "✕"; flat: true; small: true; font-family: "Segoe UI Symbol"; active: !root.dialog-busy; clicked => { root.dialog-cancel(); } }
                 }
-                Text { text: root.dialog-hint; font-size: 12px; color: #747D8D; wrap: TextWrap.word-wrap; }
+                Text { text: root.dialog-hint; font-size: 12px; color: Palette.muted; wrap: TextWrap.word-wrap; }
                 if root.dialog-kind == 5 : HorizontalLayout {
                     spacing: 8px;
                     cross-axis-alignment: center;
@@ -2362,7 +2462,7 @@ export component AppWindow inherits Window {
                     Text {
                         text: root.scan-summary;
                         font-size: 12px;
-                        color: #505868;
+                        color: Palette.textSub;
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
@@ -2384,9 +2484,9 @@ export component AppWindow inherits Window {
                             height: root.scan-scanning ? 96px : 72px;
                             width: scan-sv.visible-width - 4px;
                             border-width: 1px;
-                            border-color: #ECEFF4;
+                            border-color: Palette.border;
                             border-radius: 12px;
-                            background: #F7F8FA;
+                            background: Palette.bg;
                             Text {
                                 x: 14px;
                                 y: 14px;
@@ -2395,7 +2495,7 @@ export component AppWindow inherits Window {
                                     ? (root.en ? "Scanning disks for Ollama models and GGUF files…" : "正在扫描磁盘里的 Ollama 模型和 GGUF 文件…")
                                     : (root.en ? "No importable models found. You can still use Import GGUF." : "没有找到可导入的模型，也可以用「导入 GGUF」手动选择文件。");
                                 font-size: 12px;
-                                color: #747D8D;
+                                color: Palette.muted;
                                 wrap: TextWrap.word-wrap;
                             }
                         }
@@ -2403,9 +2503,9 @@ export component AppWindow inherits Window {
                             height: 76px;
                             width: scan-sv.visible-width - 4px;
                             border-width: 1px;
-                            border-color: #E7EAF0;
+                            border-color: Palette.border;
                             border-radius: 12px;
-                            background: #FFFFFF;
+                            background: Palette.surface;
                             HorizontalLayout {
                                 padding-left: 12px;
                                 padding-right: 12px;
@@ -2421,19 +2521,19 @@ export component AppWindow inherits Window {
                                         text: row.name;
                                         font-size: 13px;
                                         font-weight: 600;
-                                        color: row.done ? #8A93A3 : #202633;
+                                        color: row.done ? Palette.muted : Palette.text;
                                         overflow: elide;
                                     }
                                     Text {
                                         text: row.meta;
                                         font-size: 11px;
-                                        color: row.failed ? #BC3F4A : #697384;
+                                        color: row.failed ? Palette.danger : Palette.textSub;
                                         overflow: elide;
                                     }
                                     Text {
                                         text: row.source;
                                         font-size: 10px;
-                                        color: #9AA2B0;
+                                        color: Palette.muted;
                                         overflow: elide;
                                     }
                                 }
@@ -2451,20 +2551,20 @@ export component AppWindow inherits Window {
                 if root.dialog-busy || root.dialog-progress > 0.0 : Rectangle {
                     height: 8px;
                     border-radius: 4px;
-                    background: #E8EBF0;
+                    background: Palette.surfaceAlt;
                     Rectangle {
                         x: 0px;
                         y: 0px;
                         height: parent.height;
                         border-radius: 4px;
                         width: max(0px, parent.width * clamp(root.dialog-progress, 0.0, 1.0));
-                        background: #3C6DDF;
+                        background: Palette.accent;
                     }
                 }
                 if root.dialog-status != "" : Text {
                     text: root.dialog-status;
                     font-size: 12px;
-                    color: #5F6878;
+                    color: Palette.textSub;
                     wrap: TextWrap.word-wrap;
                 }
                 HorizontalLayout {
@@ -2498,9 +2598,9 @@ export component AppWindow inherits Window {
         y: 101px;
         width: 280px;
         height: min(root.chat-models.length * 34px + 12px, 264px);
-        background: #FFFFFF;
+        background: Palette.surface;
         border-width: 1px;
-        border-color: #E2E6EE;
+        border-color: Palette.border;
         border-radius: 12px;
         clip: true;
         drop-shadow-blur: 20px;
@@ -2519,7 +2619,7 @@ export component AppWindow inherits Window {
                     height: 32px;
                     width: parent.width;
                     border-radius: 8px;
-                    background: idx == root.chat-model-index ? #F0F2F6 : transparent;
+                    background: idx == root.chat-model-index ? Palette.bg : transparent;
                     Text {
                         x: 9px;
                         width: parent.width - 18px;
@@ -2527,7 +2627,7 @@ export component AppWindow inherits Window {
                         text: m;
                         font-size: 12px;
                         font-weight: idx == root.chat-model-index ? 600 : 400;
-                        color: #242B37;
+                        color: Palette.text;
                         vertical-alignment: center;
                         overflow: elide;
                     }
