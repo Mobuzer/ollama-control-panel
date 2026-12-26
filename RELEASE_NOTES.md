@@ -50,8 +50,13 @@
 见同目录 `SHA256SUMS.txt`。
 ## 发布包说明
 
-- 本版三版齐发，均为 **便携包 zip**（解压即用，内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）：`OllamaControlPanel-v1.2.0-NVIDIA-portable.zip`（CPU + Vulkan + CUDA 12 / 13）、`OllamaControlPanel-v1.2.0-CPU-portable.zip`（CPU + Vulkan）、`OllamaControlPanel-v1.2.0-AMD-portable.zip`（CPU + Vulkan + ROCm v7_1）。安装程序 exe 暂沿用 v1.1.0 发布包。
-- 校验：`SHA256SUMS.txt`（列出三个便携包 zip 与面板 exe 的 SHA-256）。
+- 本版三版齐发，每版均提供 **安装程序 exe** 与 **便携包 zip**（均含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）：
+  - `OllamaControlPanel-v1.2.0-NVIDIA-installer.exe` / `OllamaControlPanel-v1.2.0-NVIDIA-portable.zip`（CPU + Vulkan + CUDA 12 / 13）
+  - `OllamaControlPanel-v1.2.0-AMD-installer.exe` / `OllamaControlPanel-v1.2.0-AMD-portable.zip`（CPU + Vulkan + ROCm v7_1）
+  - `OllamaControlPanel-v1.2.0-CPU-installer.exe` / `OllamaControlPanel-v1.2.0-CPU-portable.zip`（CPU + Vulkan）
+- 安装程序按版本类型使用独立的安装目录、快捷方式与卸载注册表项（`OllamaControlPanel_NVIDIA` / `_AMD` / `_CPU`），三版可共存；同类型旧版（v1.0 / v1.1）会被自动识别安装目录并原位升级。
+- 校验：`SHA256SUMS.txt`（列出三个安装程序 exe、三个便携包 zip 与面板 exe 的 SHA-256）。
+- **升级验证（实测）**：v1.0.0 CPU 安装 → v1.2.0 CPU 覆盖升级；v1.1.0 CPU 安装 → v1.2.0 CPU 不带 `/dir` 自动识别原目录覆盖升级。两项均确认：注册表 `OllamaControlPanel_CPU` 的 `DisplayVersion` 更新为 1.2.0、`models\` 与 `data\` 原样保留、旧 `settings.json` 启动后自动迁移到 schema v2（保留原值并生成 `settings.v0.bak.json`）、`uninstall.exe` 替换为 1.2.0 版本；卸载测试（保留数据与彻底卸载）均通过。
 - 资源占用走势：侧栏「资源占用」卡片增加内存 / 显存近 90 秒（3 秒采样）迷你柱状走势图。
 - 模型批量操作（批量开关 + 勾选 + 批量卸下/删除）、自定义排序（默认→名称→大小→自定义，▲▼ 调整并存盘）、下载队列（一次填多个模型名顺序拉取）。
 - 同版补充：日志页默认折叠 `[GIN]` 轮询访问行（「引擎详细日志」打开后全量显示）；导出配置时提示疑似含凭据的环境变量名；崩溃报告附带 Backtrace；第二实例按同 exe 进程枚举窗口唤出已有面板；单测增至 22 个。

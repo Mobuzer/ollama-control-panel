@@ -16,11 +16,11 @@
 
 | 版本 | 适合的机器 | 下载 |
 | --- | --- | --- |
-| **NVIDIA 版（v1.2.0，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [OllamaControlPanel-v1.2.0-NVIDIA-portable.zip](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-NVIDIA-portable.zip) |
-| **CPU 版（v1.2.0，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-CPU-portable.zip) |
-| **AMD 版（v1.2.0，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-AMD-portable.zip) |
+| **NVIDIA 版（v1.2.0，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [安装程序](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-NVIDIA-installer.exe) · [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-NVIDIA-portable.zip) |
+| **CPU 版（v1.2.0，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-CPU-installer.exe) · [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-CPU-portable.zip) |
+| **AMD 版（v1.2.0，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-AMD-installer.exe) · [便携包](../../releases/download/v1.2.0/OllamaControlPanel-v1.2.0-AMD-portable.zip) |
 
-> v1.2.0 三版齐发，均提供 **便携包 zip**（解压即用，内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）；安装程序 exe 暂沿用 v1.1.0 发布包。
+> v1.2.0 三版齐发：每版同时提供 **安装程序 exe** 与 **便携包 zip**（均内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）。
 
 体积参考：CPU 版约 43 MB（解压后约 114 MB）；AMD 版约 384 MB（解压后约 1.6 GB，引擎含 ROCm 7.1）；NVIDIA 版约 1.7 GB（解压后约 2.5 GB，引擎含 CUDA 12 / 13）。
 
@@ -31,7 +31,7 @@
 
 ## 安装程序与便携包的区别
 
-- **安装程序 exe**：选择安装目录 → 写入文件 → 创建桌面 / 开始菜单快捷方式 → 在系统「应用和卸载」中注册 → 可选装完即启动。默认安装到 `%LocalAppData%\Programs\Ollama 控制面板 <版本> 版`。卸载默认保留 `models\` 与 `data\`，取消勾选可彻底删除。
+- **安装程序 exe**：选择安装目录 → 写入文件 → 创建桌面 / 开始菜单快捷方式 → 在系统「应用和卸载」中注册 → 可选装完即启动。默认安装到 `%LocalAppData%\Programs\Ollama 控制面板 <NVIDIA/AMD/CPU> 版`；若已装过同版本类型（v1.0 / v1.1），安装程序会自动识别原安装目录并原位升级。卸载默认保留 `models\` 与 `data\`，取消勾选可彻底删除。
 - **便携包 zip**：解压后直接运行文件夹里的 `Ollama控制面板.exe`，不写注册表、不创建快捷方式；移动整个文件夹即可迁移，删除文件夹即可清理。
 
 ## 特性
@@ -110,7 +110,8 @@ licenses\   Slint 许可文本
 - **CPU 版**：v1.2.0 已验证 CPU + Vulkan 引擎可被面板拉起（API 0.40.26）；v1.1.0 已验证安装程序 / 卸载程序、静默安装与卸载流程及本地推理。
 - **NVIDIA 版**：在 NVIDIA GeForce RTX 5060 Ti（16 GB，驱动 621.47）实机验证 `qwen3:0.6b` 全层 offload 到 CUDA 推理（日志显示 `library=CUDA compute=12.0 libdirs=ollama,cuda_v13`）。
 - **AMD 版**：本机无 AMD 显卡；v1.2.0 已验证引擎可启动到 API 0.40.26、面板可拉起自带引擎并正确回退 Vulkan / CPU，未做 ROCm 实机推理验证。
-- v1.2.0 便携包未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
+- **升级验证（v1.2.0）**：实测 v1.0.0 与 v1.1.0 的 CPU 版安装 → 用 v1.2.0 安装程序覆盖升级（含不带 `/dir` 自动识别原目录）→ 注册表显示版本更新为 1.2.0、`models\` / `data\` 保留、旧 `settings.json` 自动迁移到 schema v2 并生成 `settings.v0.bak.json` 备份、卸载后程序文件与卸载注册表项清理干净。
+- v1.2.0 安装程序与便携包均未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
 
 ## 许可
 
