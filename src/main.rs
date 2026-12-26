@@ -110,6 +110,9 @@ struct AppState {
     panel_has_update: bool,
     panel_asset: Option<update::Asset>,
     panel_cancel: Arc<AtomicBool>,
+    ram_hist: Vec<f32>,
+    gpu_hist: Vec<f32>,
+    last_hist_sample: std::time::Instant,
 }
 
 impl AppState {
@@ -159,6 +162,9 @@ impl AppState {
             panel_has_update: false,
             panel_asset: None,
             panel_cancel: Arc::new(AtomicBool::new(false)),
+            ram_hist: Vec::new(),
+            gpu_hist: Vec::new(),
+            last_hist_sample: std::time::Instant::now(),
         }
     }
 }
@@ -616,7 +622,18 @@ fn render_sidebar(ui: &AppWindow, st: &mut AppState) {
     let stat = sysinfo::system_stat();
     let ram_pct = if stat.ram_total_gb > 0.0 { (stat.ram_used_gb / stat.ram_total_gb) as f32 } else { 0.0 };
     let gpu_pct = if stat.gpu_total_mb > 0 { stat.gpu_used_mb as f32 / stat.gpu_total_mb as f32 } else { 0.0 };
-    ui.set_ram_pct(ram_pct.clamp(0.0, 1.0));
+    let ram_norm = ram_pct.clamp(0.0, 1.0);
+    let gpu_norm = gpu_pct.clamp(0.0, 1.0);
+    if st.last_hist_sample.elapsed() >= std::time::Duration::from_secs(3) {
+        st.last_hist_sample = std::time::Instant::now();
+        if st.ram_hist.len() >= 30 { st.ram_hist.remove(0); }
+        if st.gpu_hist.len() >= 30 { st.gpu_hist.remove(0); }
+        st.ram_hist.push(ram_norm);
+        st.gpu_hist.push(gpu_norm);
+    }
+    ui.set_ram_hist(slint::ModelRc::new(slint::VecModel::from(st.ram_hist.clone())));
+    ui.set_gpu_hist(slint::ModelRc::new(slint::VecModel::from(st.gpu_hist.clone())));
+    ui.set_ram_pct(ram_norm);
     ui.set_ram_text(format!("{:.1}/{:.1} GB", stat.ram_used_gb, stat.ram_total_gb).into());
     ui.set_gpu_pct(gpu_pct.clamp(0.0, 1.0));
     ui.set_gpu_text(
