@@ -468,3 +468,32 @@ pub fn launch_installer(path: &Path, en: bool) -> Result<(), String> {
     })?;
     Ok(())
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_compare() {
+        assert!(is_newer("v1.2.0", "1.1.0"));
+        assert!(is_newer("1.10.0", "1.9.9"));
+        assert!(!is_newer("v1.1.0", "1.1.0"));
+        assert!(!is_newer("1.0.9", "1.1.0"));
+        assert!(!is_newer("", "1.1.0"));
+        assert!(is_newer("1.2", "1.1.9"));
+    }
+
+    #[test]
+    fn slug_normalization() {
+        assert_eq!(normalize_slug("https://github.com/someone/ollama-panel/"), "someone/ollama-panel");
+        assert_eq!(normalize_slug("github.com/someone/repo.git"), "someone/repo");
+        assert_eq!(normalize_slug("  owner/repo  "), "owner/repo");
+        assert_eq!(normalize_slug("not a slug"), "");
+        assert_eq!(normalize_slug(""), "");
+    }
+
+    #[test]
+    fn release_page_url_format() {
+        assert_eq!(release_page_url("owner/repo"), "https://github.com/owner/repo/releases/latest");
+        assert_eq!(release_page_url(""), "");
+    }
+}
