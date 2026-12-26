@@ -23,6 +23,12 @@ slint::include_modules!();
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+#[cfg(target_os = "windows")]
+mod single_instance;
+#[cfg(target_os = "windows")]
+mod window_icon;
+mod logging;
+
 struct Snap {
     online: bool,
     version: String,
@@ -90,8 +96,8 @@ struct AppState {
     set_busy: bool,
     set_task: String,
     latest_version: String,
-    update_msg: String,
     engine_busy: bool,
+    engine_checking: bool,
     engine_progress: f32,
     engine_msg: String,
     engine_cancel: Arc<AtomicBool>,
@@ -139,8 +145,8 @@ impl AppState {
             set_busy: false,
             set_task: String::new(),
             latest_version: String::new(),
-            update_msg: String::new(),
             engine_busy: false,
+            engine_checking: false,
             engine_progress: 0.0,
             engine_msg: String::new(),
             engine_cancel: Arc::new(AtomicBool::new(false)),
@@ -236,6 +242,20 @@ where
 
 fn set_notice(ui: &AppWindow, en: bool, zh: &str, en_s: &str) {
     ui.set_notice(SharedString::from(l(en, zh, en_s)));
+}
+
+/// 端口被占时的提示文案：指出占用进程名与 PID，并引导去设置里换端口。
+fn port_in_use_msg(en: bool, port: u16, fallback_zh: &str, fallback_en: &str) -> String {
+    match settings::port_owner(port) {
+        Some((image, pid)) => {
+            if image.eq_ignore_ascii_case("unknown") {
+                l(en, &format!("端口 {port} 已被占用（PID {pid}），请在「全局设置」换一个端口"), &format!("Port {port} is in use (PID {pid}); choose another port in Settings")).to_string()
+            } else {
+                l(en, &format!("端口 {port} 被 {image}（PID {pid}）占用，请在「全局设置」换一个端口"), &format!("Port {port} is in use by {image} (PID {pid}); choose another port in Settings")).to_string()
+            }
+        }
+        None => l(en, fallback_zh, fallback_en).to_string(),
+    }
 }
 
 fn model_name_ok(name: &str) -> bool {
@@ -855,11 +875,11 @@ fn render_service(ui: &AppWindow, st: &mut AppState) {
     ui.set_svc_base(st.settings.host.clone().into());
     ui.set_svc_exe(exe.into());
     ui.set_svc_pid(l(en, if running { "运行中" } else { "未运行" }, if running { "running" } else { "not running" }).into());
-    ui.set_svc_latest((if st.latest_version.is_empty() { "—".to_string() } else { st.latest_version.clone() }).into());
-    ui.set_svc_update_msg(st.update_msg.clone().into());
     ui.set_svc_task(st.svc_task.clone().into());
     ui.set_svc_busy(st.svc_busy);
     ui.set_autostart(st.settings.autostart);
+    ui.set_auto_start_open(st.settings.auto_start_open);
+    ui.set_stop_engine_on_close(st.settings.stop_engine_on_close);
     ui.set_start_desktop(st.settings.start_desktop_window);
 }
 
@@ -985,6 +1005,7 @@ fn render_settings(ui: &AppWindow, st: &mut AppState) {
     ui.set_set_parallel(s.env.get("OLLAMA_NUM_PARALLEL").cloned().unwrap_or_else(|| "1".to_string()).into());
     ui.set_set_maxloaded(s.env.get("OLLAMA_MAX_LOADED_MODELS").cloned().unwrap_or_else(|| "1".to_string()).into());
     ui.set_set_env_text(env_text_of(st).into());
+    ui.set_debug_log(s.debug_log);
     ui.set_set_task(st.set_task.clone().into());
     ui.set_set_busy(st.set_busy);
 }
@@ -1015,6 +1036,7 @@ fn render_engine(ui: &AppWindow, st: &mut AppState) {
     ui.set_engine_update_msg(st.engine_msg.clone().into());
     ui.set_engine_progress(st.engine_progress);
     ui.set_engine_busy(st.engine_busy);
+    ui.set_engine_checking(st.engine_checking);
     let repo = update::repo_slug();
     ui.set_panel_version(format!("v{}", update::PANEL_VERSION).into());
     ui.set_panel_channel(
@@ -1231,7 +1253,7 @@ fn refresh_async(ui: &AppWindow, state: &Arc<Mutex<AppState>>, full: bool) {
             if settings_clone.en { "files" } else { "个文件" },
             ollama::fmt_bytes(bytes)
         );
-        let logs = if full { Some(sysinfo::read_logs()) } else { None };
+        let logs = if full { Some(sysinfo::read_logs(settings_clone.en, settings_clone.debug_log)) } else { None };
         let ui_weak2 = ui_weak.clone();
         let state_c2 = state_c.clone();
         post(ui_weak, state_c, move |ui, st, state_arc| {
@@ -1607,6 +1629,10 @@ fn spawn_settings_task(
         } else if result.is_ok() {
             let _ = settings::save_settings(&new_settings);
         }
+        match &result {
+            Ok(()) => logging::info("engine task finished: ok"),
+            Err(e) => logging::error(&format!("engine task finished with error: {e}")),
+        }
         let snap = take_snapshot(&active);
         let msg = match &result {
             Ok(()) => Ok(if en { success_en.clone() } else { success_zh.clone() }),
@@ -1634,15 +1660,88 @@ fn spawn_settings_task(
 }
 
 fn main() {
+    // 单实例：已经有面板在跑，就把那个窗口叫到前台，这一份直接退出
+    #[cfg(target_os = "windows")]
+    let _instance_guard = match single_instance::acquire() {
+        Some(g) => g,
+        None => {
+            single_instance::focus_existing();
+            return;
+        }
+    };
+
+    // 全局崩溃兜底：任何线程 panic 都先把报告写进 data\logs\crash-*.log，下次启动时提示
+    logging::install_panic_hook();
+    let unclean = logging::session_was_unclean();
+    logging::mark_session_started();
+    logging::info(&format!(
+        "panel {} starting (pid {}, en={})",
+        update::PANEL_VERSION,
+        std::process::id(),
+        settings::load_settings().en
+    ));
+
     let initial = settings::load_settings();
     let state = Arc::new(Mutex::new(AppState::new(initial)));
     let ui = Rc::new(AppWindow::new().expect("failed to create window"));
+
+    // 关闭面板时是否顺带关掉 Ollama 服务（默认保留服务在后台跑）
+    {
+        let state_c = state.clone();
+        ui.window().on_close_requested(move || {
+            let stop = lock(&state_c).settings.stop_engine_on_close;
+            logging::info(&format!("close requested (stop_engine_on_close={stop})"));
+            if stop {
+                settings::stop_ollama();
+            }
+            let _ = slint::quit_event_loop();
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
 
     {
         let mut st = lock(&state);
         render_all(&ui, &mut st);
     }
     ui.set_notice(SharedString::default());
+
+    // 上次异常退出（崩溃 / 被强杀）时的提示
+    {
+        let en = lock(&state).settings.en;
+        let report = logging::take_crash_report();
+        if report.is_some() {
+            if let Some((path, text)) = report {
+                let first_line = text
+                    .lines()
+                    .find(|l| l.starts_with("Message:") || l.starts_with("Location:"))
+                    .unwrap_or("")
+                    .to_string();
+                let msg = if en {
+                    format!(
+                        "The panel crashed last time. Report saved: {}  {}",
+                        path.display(),
+                        first_line
+                    )
+                } else {
+                    format!(
+                        "上次运行异常退出，崩溃报告已保存：{}  {}",
+                        path.display(),
+                        first_line
+                    )
+                };
+                ui.set_notice(msg.into());
+                logging::warn(&format!("previous run crashed, report: {}", path.display()));
+            }
+        } else if unclean {
+            let msg = l(en, "上次运行没有正常退出，可在「日志」页查看记录", "The last run did not exit cleanly; see the Logs page");
+            logging::warn("previous run did not exit cleanly (process killed or powered off)");
+            ui.set_notice(msg.into());
+        }
+    }
+
+    // 标题栏 / 任务栏缩略图的图标：用 exe 内嵌的应用图标（不是系统默认窗口图标）
+    #[cfg(target_os = "windows")]
+    window_icon::schedule(Rc::new(std::cell::Cell::new(0u32)));
 
     // refresh all
     {
@@ -1664,6 +1763,11 @@ fn main() {
             let _ = settings::save_settings(&st.settings);
             let old_status = ui_c.get_chat_status().to_string();
             render_all(&ui_c, &mut st);
+            if ui_c.get_page() == 4 {
+                let (meta, text) = sysinfo::read_logs(en, st.settings.debug_log);
+                ui_c.set_log_meta(meta.into());
+                ui_c.set_log_text(text.into());
+            }
             let new_status = match old_status.as_str() {
                 "完成" | "Done" => l(en, "完成", "Done").to_string(),
                 "已停止" | "Stopped" => l(en, "已停止", "Stopped").to_string(),
@@ -1689,7 +1793,8 @@ fn main() {
         ui.on_set_tab(move |i| {
             ui_c.set_page(i);
             if i == 4 {
-                let (meta, text) = sysinfo::read_logs();
+                let (en, verbose) = { let s = lock(&state_c).settings.clone(); (s.en, s.debug_log) };
+                let (meta, text) = sysinfo::read_logs(en, verbose);
                 ui_c.set_log_meta(meta.into());
                 ui_c.set_log_text(text.into());
             } else if i == 3 || i == 5 || i == 2 {
@@ -2721,6 +2826,24 @@ fn main() {
                 let st = lock(&state_c);
                 (st.settings.clone(), st.settings.en)
             };
+            // 服务还不在线、端口又被别的程序占着：直接说清楚是谁占的，不白白等 45 秒超时
+            let host = settings_clone.effective_host();
+            let port = settings_clone.port();
+            if ollama::http_json(&host, "GET", "/api/version", None).is_err() && !settings::port_free(port) {
+                if let Some((image, pid)) = settings::port_owner(port) {
+                    let is_ollama = image.eq_ignore_ascii_case("ollama.exe") || image.eq_ignore_ascii_case("ollama app.exe");
+                    if !is_ollama {
+                        let msg = if en {
+                            format!("Port {port} is in use by {image} (PID {pid}); choose another port in Settings")
+                        } else {
+                            format!("端口 {port} 被 {image}（PID {pid}）占用，请在「全局设置」换一个端口")
+                        };
+                        logging::warn(&msg);
+                        ui_c.set_notice(msg.into());
+                        return;
+                    }
+                }
+            }
             let ui_weak = ui_c.as_weak();
             let state_t = state_c.clone();
             spawn_settings_task(ui_weak, state_t, settings_clone.clone(), settings_clone, false, "Ollama 已启动".into(), "Ollama started".into(), "正在启动 Ollama…".into(), "Starting Ollama…".into());
@@ -2761,49 +2884,6 @@ fn main() {
                     render_all(ui, st);
                     let en = st.settings.en;
                     ui.set_notice(l(en, "已停止 Ollama", "Ollama stopped").into());
-                });
-            });
-        });
-    }
-    {
-        let ui_c = ui.clone();
-        let state_c = state.clone();
-        ui.on_svc_check_update(move || {
-            let en = lock(&state_c).settings.en;
-            {
-                let mut st = lock(&state_c);
-                st.svc_busy = true;
-                st.svc_task = l(en, "正在检查官方最新版本…", "Checking latest release…");
-            }
-            ui_c.set_svc_busy(true);
-            ui_c.set_svc_task(l(en, "正在检查官方最新版本…", "Checking latest release…").into());
-            let ui_weak = ui_c.as_weak();
-            let state_t = state_c.clone();
-            thread::spawn(move || {
-                let res = ollama::latest_ollama_version();
-                post(ui_weak, state_t, move |ui, st, _| {
-                    st.svc_busy = false;
-                    st.svc_task.clear();
-                    let en = st.settings.en;
-                    match res {
-                        Ok(v) => {
-                            st.latest_version = v.clone();
-                            let cur = st.version.trim_start_matches('v').to_string();
-                            let latest = v.trim_start_matches('v');
-                            st.update_msg = if cur == latest {
-                                l(en, "已是最新版本", "You are on the latest version")
-                            } else if cur.is_empty() {
-                                l(en, "未能读取本机版本，请确认 Ollama 在线", "Cannot read local version; check Ollama is online")
-                            } else {
-                                l(en, &format!("有新版本可用：{latest}（当前 {cur}），可在「引擎」页更新内置引擎"), &format!("New version available: {latest} (current {cur}); update the bundled engine on the Engine tab"))
-                            };
-                        }
-                        Err(_) => {
-                            st.update_msg = l(en, "检查更新失败（网络或 GitHub 限制）", "Update check failed (network or GitHub rate limit)");
-                        }
-                    }
-                    render_service(ui, st);
-                    render_engine(ui, st);
                 });
             });
         });
@@ -2857,6 +2937,43 @@ fn main() {
         });
     }
 
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_auto_start_open_toggle(move |v| {
+            let mut st = lock(&state_c);
+            st.settings.auto_start_open = v;
+            let _ = settings::save_settings(&st.settings);
+            let en = st.settings.en;
+            ui_c.set_notice(
+                l(
+                    en,
+                    if v { "打开面板时会自动启动 Ollama" } else { "打开面板时不再自动启动 Ollama" },
+                    if v { "Ollama will start automatically when the panel opens" } else { "Ollama will no longer start automatically when the panel opens" },
+                )
+                .into(),
+            );
+        });
+    }
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_stop_on_close_toggle(move |v| {
+            let mut st = lock(&state_c);
+            st.settings.stop_engine_on_close = v;
+            let _ = settings::save_settings(&st.settings);
+            let en = st.settings.en;
+            ui_c.set_notice(
+                l(
+                    en,
+                    if v { "关闭面板时会同时关闭 Ollama 服务" } else { "关闭面板时保留 Ollama 服务在后台运行" },
+                    if v { "Closing the panel will also stop the Ollama service" } else { "Closing the panel will keep the Ollama service running in the background" },
+                )
+                .into(),
+            );
+        });
+    }
+
     // settings: port/exe/dir/lan/env
     {
         let ui_c = ui.clone();
@@ -2879,7 +2996,9 @@ fn main() {
                 return;
             }
             if !settings::port_free(port) {
-                ui_c.set_notice(l(en, &format!("端口 {port} 已被占用，换一个"), &format!("Port {port} is in use; choose another")).into());
+                let msg = port_in_use_msg(en, port, &format!("端口 {port} 已被占用，换一个"), &format!("Port {port} is in use; choose another"));
+                logging::warn(&msg);
+                ui_c.set_notice(msg.into());
                 return;
             }
             let mut new_s = old.clone();
@@ -3243,11 +3362,115 @@ fn main() {
         });
     }
 
+    // settings: engine debug log switch
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_settings_debug_log_toggle(move |v| {
+            let old = lock(&state_c).settings.clone();
+            let en = old.en;
+            let mut new_s = old.clone();
+            new_s.debug_log = v;
+            logging::info(&format!("debug_log toggled -> {v}, restarting engine"));
+            let ui_weak = ui_c.as_weak();
+            spawn_settings_task(
+                ui_weak,
+                state_c.clone(),
+                new_s,
+                old,
+                true,
+                if v { "已开启引擎详细日志，Ollama 已重启".into() } else { "已关闭引擎详细日志，Ollama 已重启".into() },
+                if v { "Detailed engine log enabled; Ollama restarted".into() } else { "Detailed engine log disabled; Ollama restarted".into() },
+                "正在应用日志级别并重启 Ollama…".into(),
+                "Applying log level and restarting Ollama…".into(),
+            );
+            let _ = en;
+        });
+    }
+
+    // settings: export / import configuration
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_settings_export_config(move || {
+            let en = lock(&state_c).settings.en;
+            let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let dl_dir = lock(&state_c).settings.effective_download_dir();
+            let _ = std::fs::create_dir_all(&dl_dir);
+            let mut dlg = rfd::FileDialog::new()
+                .set_file_name(format!("ollama-panel-settings-{stamp}.json"))
+                .add_filter("JSON", &["json"]);
+            if dl_dir.is_dir() {
+                dlg = dlg.set_directory(&dl_dir);
+            }
+            if let Some(path) = dlg.save_file() {
+                match settings::export_settings(&path) {
+                    Ok(()) => {
+                        let keys = settings::secret_env_keys(&lock(&state_c).settings);
+                        let msg = if keys.is_empty() {
+                            l(en, &format!("配置已导出：{}", path.display()), &format!("Settings exported: {}", path.display()))
+                        } else {
+                            let joined = keys.join(", ");
+                            l(en,
+                                &format!("配置已导出：{}（注意：文件里明文包含环境变量 {joined}，可能含凭据，分享前请先删掉）", path.display()),
+                                &format!("Settings exported: {} (note: plaintext env {joined} may contain credentials — remove them before sharing)", path.display()))
+                        };
+                        ui_c.set_notice(msg.into());
+                    }
+                    Err(e) => ui_c.set_notice(format!("{}: {e}", l(en, "导出配置失败", "Export failed")).into()),
+                }
+            }
+        });
+    }
+    {
+        let ui_c = ui.clone();
+        let state_c = state.clone();
+        ui.on_settings_import_config(move || {
+            let old = lock(&state_c).settings.clone();
+            let en = old.en;
+            let dl_dir = old.effective_download_dir();
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter("JSON", &["json"])
+                .add_filter("All files", &["*"]);
+            if dl_dir.is_dir() {
+                dlg = dlg.set_directory(&dl_dir);
+            }
+            let Some(path) = dlg.pick_file() else {
+                return;
+            };
+            match settings::import_settings_file(&path) {
+                Ok(mut new_s) => {
+                    // 界面语言不跟着配置跳变，导入后仍然是当前语言
+                    new_s.en = old.en;
+                    logging::info(&format!("importing settings from {}; restarting engine", path.display()));
+                    let ui_weak = ui_c.as_weak();
+                    spawn_settings_task(
+                        ui_weak,
+                        state_c.clone(),
+                        new_s,
+                        old,
+                        true,
+                        "配置已导入并应用".into(),
+                        "Settings imported and applied".into(),
+                        "正在导入配置并重启 Ollama…".into(),
+                        "Importing settings and restarting Ollama…".into(),
+                    );
+                }
+                Err(e) => {
+                    logging::warn(&format!("import settings failed: {e}"));
+                    ui_c.set_notice(format!("{}: {e}", l(en, "导入配置失败", "Import failed")).into());
+                }
+            }
+        });
+    }
+
     // logs
     {
         let ui_c = ui.clone();
+        let state_c = state.clone();
         ui.on_logs_refresh(move || {
-            let (meta, text) = sysinfo::read_logs();
+            let (en, verbose) = { let s = lock(&state_c).settings.clone(); (s.en, s.debug_log) };
+            let (meta, text) = sysinfo::read_logs(en, verbose);
             ui_c.set_log_meta(meta.into());
             ui_c.set_log_text(text.into());
         });
@@ -3256,19 +3479,19 @@ fn main() {
         let ui_c = ui.clone();
         let state_c = state.clone();
         ui.on_logs_open_dir(move || {
-            let dir = sysinfo::ollama_log_dir();
+            let dir = logging::log_dir();
             let _ = std::fs::create_dir_all(&dir);
             sysinfo::open_folder(&dir.to_string_lossy());
             let en = lock(&state_c).settings.en;
-            ui_c.set_notice(l(en, "已打开 Ollama 日志目录", "Opened Ollama log folder").into());
+            ui_c.set_notice(l(en, "已打开日志目录（data\\logs）", "Opened log folder (data\\logs)").into());
         });
     }
     {
         let ui_c = ui.clone();
         let state_c = state.clone();
         ui.on_logs_export(move || {
-            let (meta, text) = sysinfo::read_logs();
-            let en = lock(&state_c).settings.en;
+            let (en, verbose) = { let s = lock(&state_c).settings.clone(); (s.en, s.debug_log) };
+            let (meta, text) = sysinfo::read_logs(en, verbose);
             let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let default_name = format!("ollama-logs-{stamp}.txt");
             let dl_dir = lock(&state_c).settings.effective_download_dir();
@@ -3301,23 +3524,22 @@ fn main() {
         let ui_c = ui.clone();
         let state_c = state.clone();
         ui.on_engine_check(move || {
+            // 唯一的“检查官方最新版”入口（服务页的重复入口已合并到这里）
             let en = {
                 let mut st = lock(&state_c);
                 let en = st.settings.en;
-                st.svc_busy = true;
-                st.svc_task = l(en, "正在检查官方最新版本…", "Checking latest release…");
-                st.engine_busy = false;
+                st.engine_checking = true;
+                st.engine_msg = l(en, "正在检查官方最新版本…", "Checking latest release…");
                 en
             };
-            ui_c.set_svc_busy(true);
-            ui_c.set_svc_task(l(en, "正在检查官方最新版本…", "Checking latest release…").into());
+            ui_c.set_engine_checking(true);
+            ui_c.set_engine_update_msg(l(en, "正在检查官方最新版本…", "Checking latest release…").into());
             let ui_weak = ui_c.as_weak();
             let state_t = state_c.clone();
             thread::spawn(move || {
                 let res = ollama::latest_ollama_version();
                 post(ui_weak, state_t, move |ui, st, _| {
-                    st.svc_busy = false;
-                    st.svc_task.clear();
+                    st.engine_checking = false;
                     let en = st.settings.en;
                     match res {
                         Ok(v) => {
@@ -3334,6 +3556,7 @@ fn main() {
                         }
                         Err(_) => st.engine_msg = l(en, "检查更新失败（网络或 GitHub 限制）", "Update check failed (network or GitHub rate limit)"),
                     }
+                    logging::info(&format!("engine update check finished: {}", if st.engine_msg.is_empty() { "-" } else { &st.engine_msg }));
                     render_service(ui, st);
                     render_engine(ui, st);
                 });
@@ -3669,13 +3892,35 @@ fn main() {
             (st.settings.clone(), st.settings.en)
         };
         let _ = std::fs::create_dir_all(settings_clone.effective_models_dir());
-        if settings::find_engine_exe(&settings_clone).is_some() {
+        if settings_clone.auto_start_open && settings::find_engine_exe(&settings_clone).is_some() {
             let ui_weak = ui.as_weak();
             let state_t = state.clone();
             thread::spawn(move || {
                 let host = settings_clone.effective_host();
                 if ollama::http_json(&host, "GET", "/api/version", None).is_ok() {
                     return;
+                }
+                // 端口被别的程序占着：不用白等 40 秒，直接告诉用户是谁占的
+                let port = settings_clone.port();
+                if !settings::port_free(port) {
+                    if let Some((image, pid)) = settings::port_owner(port) {
+                        let is_ollama = image.eq_ignore_ascii_case("ollama.exe") || image.eq_ignore_ascii_case("ollama app.exe");
+                        if !is_ollama {
+                            let msg = l(
+                                settings_clone.en,
+                                &format!("端口 {port} 被 {image}（PID {pid}）占用，无法自动启动 Ollama；请在「全局设置」换一个端口"),
+                                &format!("Port {port} is in use by {image} (PID {pid}); cannot auto-start Ollama. Choose another port in Settings."),
+                            );
+                            logging::warn(&msg);
+                            let u_owner = ui_weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui2) = u_owner.upgrade() {
+                                    ui2.set_notice(msg.into());
+                                }
+                            });
+                            return;
+                        }
+                    }
                 }
                 let u1 = ui_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -3686,6 +3931,11 @@ fn main() {
                 });
                 let started = settings::start_ollama(&settings_clone);
                 let ready = started.is_ok() && settings::wait_ollama(&host, 40);
+                match (&started, ready) {
+                    (Ok(()), true) => logging::info("auto-start: engine ready"),
+                    (Err(e), _) => logging::error(&format!("auto-start failed: {e}")),
+                    _ => logging::warn("auto-start: timed out after 40s"),
+                }
                 let u2 = ui_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui2) = u2.upgrade() {
@@ -3725,8 +3975,11 @@ fn main() {
         }
     }
 
-    if ui.run().is_err() {
-        eprintln!("Slint event loop failed");
+    let run_res = ui.run();
+    logging::mark_session_clean();
+    logging::info(&format!("panel exiting (run_res={})", if run_res.is_ok() { "ok" } else { "err" }));
+    if run_res.is_err() {
+        logging::error("Slint event loop failed");
     }
 }
 
@@ -4627,3 +4880,35 @@ mod scan_tests {
     }
 }
 
+
+#[cfg(test)]
+mod v12_tests {
+    use super::*;
+
+    #[test]
+    fn param_bool_normalization() {
+        for key in ["low_vram", "use_mlock", "use_mmap", "numa", "penalize_newline"] {
+            assert_eq!(normalize_param_value(key, "true"), "1");
+            assert_eq!(normalize_param_value(key, "TRUE"), "1");
+            assert_eq!(normalize_param_value(key, " 1 "), "1");
+            assert_eq!(normalize_param_value(key, "false"), "0");
+            assert_eq!(normalize_param_value(key, "0"), "0");
+        }
+        // 数值参数原样保留（只去首尾空白）
+        assert_eq!(normalize_param_value("num_ctx", " 8192 "), "8192");
+        assert_eq!(normalize_param_value("temperature", "0.7"), "0.7");
+        // 布尔参数收到非布尔值时也原样返回，由上层钳制/校验处理
+        assert_eq!(normalize_param_value("numa", "maybe"), "maybe");
+    }
+
+    #[test]
+    fn model_name_validation() {
+        assert!(model_name_ok("qwen3:8b"));
+        assert!(model_name_ok("my-model.q4_0"));
+        assert!(model_name_ok("org/name:tag"));
+        assert!(!model_name_ok(""));
+        assert!(!model_name_ok("has space"));
+        assert!(!model_name_ok("中文模型"));
+        assert!(!model_name_ok("bad\\name"));
+    }
+}
