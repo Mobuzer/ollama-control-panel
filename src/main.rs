@@ -1227,12 +1227,11 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
     let en = st.settings.en;
     let target = PathBuf::from(st.settings.effective_models_dir());
     let target_free = free_space_bytes(&target);
-    let hidden_exists = st.scan_items.iter().filter(|e| e.state == "exists").count();
+    // 已导入的条目也照常列出，只是右侧按钮变成「已导入」
     let rows: Vec<ScanRow> = st
         .scan_items
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.state != "exists")
         .map(|(i, e)| {
             let kind = if e.kind == "ollama" {
                 l(en, "Ollama 模型", "Ollama model")
@@ -1261,7 +1260,7 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
                 "ready" => (l(en, "导入", "Import"), true, false, false, false),
                 "busy" => (l(en, "导入中…", "Importing…"), false, true, false, false),
                 "done" => (l(en, "已导入", "Imported"), false, false, true, false),
-                "exists" => (l(en, "已在库中", "In library"), false, false, true, false),
+                "exists" => (l(en, "已导入", "Imported"), false, false, true, false),
                 "error" => (l(en, "重试", "Retry"), true, false, false, true),
                 _ => (l(en, "导入", "Import"), true, false, false, false),
             };
@@ -1288,17 +1287,22 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
     } else if st.scan_items.is_empty() {
         l(en, "未找到可导入的模型", "No importable models found").to_string()
     } else {
-        let ready = st.scan_items.iter().filter(|e| e.state == "ready" || e.state == "error").count();
-        if hidden_exists > 0 && ready == 0 {
+        let total = st.scan_items.len();
+        let pending = st
+            .scan_items
+            .iter()
+            .filter(|e| matches!(e.state.as_str(), "ready" | "error" | "busy"))
+            .count();
+        if pending == 0 {
             if en {
-                format!("All {} found items are already in the library (hidden)", hidden_exists)
+                format!("Found {total} items · all imported")
             } else {
-                format!("找到的 {} 项都已在库中（已隐藏）", hidden_exists)
+                format!("找到 {total} 项 · 均已导入")
             }
         } else if en {
-            format!("Found {} items · {} not in library ({} already in library, hidden)", ready + hidden_exists, ready, hidden_exists)
+            format!("Found {total} items · {pending} to import")
         } else {
-            format!("找到 {} 项 · 其中 {} 项尚未导入（{} 项已在库中，已隐藏）", ready + hidden_exists, ready, hidden_exists)
+            format!("找到 {total} 项 · {pending} 项待导入")
         }
     };
     ui.set_scan_summary(summary.into());
