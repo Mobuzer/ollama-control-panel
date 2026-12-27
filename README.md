@@ -2,7 +2,7 @@
 
 轻量、便携的 Windows **Ollama 图形化管理面板**，使用 **Rust + Slint** 原生界面编写，不依赖浏览器 / Edge 外壳、Node.js 或系统安装的 Ollama。程序、内置官方 Ollama 引擎、模型与设置都放在同一个文件夹里；默认模型目录为程序目录下的 `models\`，删除文件夹即清理干净。
 
-> 当前发布版本：**v1.2.1**（2026-12-27）· Windows 10 / 11 x64
+> 当前发布版本：**v1.2.2**（2026-12-27）· Windows 10 / 11 x64
 
 ## 界面截图
 
@@ -16,11 +16,11 @@
 
 | 版本 | 适合的机器 | 下载 |
 | --- | --- | --- |
-| **NVIDIA 版（v1.2.1，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [安装程序](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-NVIDIA-installer.exe) · [便携包](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-NVIDIA-portable.zip) |
-| **CPU 版（v1.2.1，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-CPU-installer.exe) · [便携包](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-CPU-portable.zip) |
-| **AMD 版（v1.2.1，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-AMD-installer.exe) · [便携包](../../releases/download/v1.2.1/OllamaControlPanel-v1.2.1-AMD-portable.zip) |
+| **NVIDIA 版（v1.2.2，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [安装程序](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-NVIDIA-installer.exe) · [便携包](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-NVIDIA-portable.zip) |
+| **CPU 版（v1.2.2，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-CPU-installer.exe) · [便携包](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-CPU-portable.zip) |
+| **AMD 版（v1.2.2，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-AMD-installer.exe) · [便携包](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-AMD-portable.zip) |
 
-> v1.2.1 三版齐发：每版同时提供 **安装程序 exe** 与 **便携包 zip**（均内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）。
+> v1.2.2 三版齐发：每版同时提供 **安装程序 exe** 与 **便携包 zip**（均内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）。
 
 体积参考：CPU 版约 43 MB（解压后约 114 MB）；AMD 版约 384 MB（解压后约 1.6 GB，引擎含 ROCm 7.1）；NVIDIA 版约 1.7 GB（解压后约 2.5 GB，引擎含 CUDA 12 / 13）。
 
@@ -107,11 +107,11 @@ licenses\   Slint 许可文本
 
 ## 验证情况
 
-- **CPU 版**：v1.2.1 已验证 CPU + Vulkan 引擎可被面板拉起（API 0.40.26）；v1.1.0 已验证安装程序 / 卸载程序、静默安装与卸载流程及本地推理。
+- **CPU 版**：v1.2.2 已验证 CPU + Vulkan 引擎可被面板拉起（API 0.40.26）；v1.1.0 已验证安装程序 / 卸载程序、静默安装与卸载流程及本地推理。
 - **NVIDIA 版**：在 NVIDIA GeForce RTX 5060 Ti（16 GB，驱动 621.47）实机验证 `qwen3:0.6b` 全层 offload 到 CUDA 推理（日志显示 `library=CUDA compute=12.0 libdirs=ollama,cuda_v13`）。
-- **AMD 版**：本机无 AMD 显卡；v1.2.1 已验证引擎可启动到 API 0.40.26、面板可拉起自带引擎并正确回退 Vulkan / CPU，未做 ROCm 实机推理验证。
+- **AMD 版**：本机无 AMD 显卡；v1.2.2 已验证引擎可启动到 API 0.40.26、面板可拉起自带引擎并正确回退 Vulkan / CPU，未做 ROCm 实机推理验证。
 - **升级验证（v1.2.0 / v1.2.1）**：实测 v1.0.0 与 v1.1.0 的 CPU 版安装 → 用 v1.2.0 安装程序覆盖升级（含不带 `/dir` 自动识别原目录）→ 注册表显示版本更新为 1.2.0、`models\` / `data\` 保留、旧 `settings.json` 自动迁移到 schema v2 并生成 `settings.v0.bak.json` 备份、卸载后程序文件与卸载注册表项清理干净。
-- v1.2.1 安装程序与便携包均未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
+- v1.2.2 安装程序与便携包均未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
 
 ## 许可
 
@@ -121,6 +121,19 @@ licenses\   Slint 许可文本
 - 界面使用 Slint 框架（GPL / 免版税 / 商业多许可），当前发行包按 GPL 兼容方式使用，许可文本见 `licenses\Slint\`。如将来改为闭源分发或上架应用商店，需要切换到 Slint 相应的免版税或商业许可。
 
 ## 更新日志
+
+### v1.2.2（2026-12-27）
+
+**验收整改与对话体验**
+
+- 服务页 PID 显示真实 Ollama 引擎进程号，未运行时显示 `—`。
+- 输入框获得焦点时隐藏 placeholder，修复中文输入法预输入文字与占位提示重叠。
+- 模型参数区改为固定行高，滚动停止后自动吸附到参数行边界，不再露出上一条说明的半截文字。
+- 引擎页按当前版本显示引擎组成（NVIDIA / AMD / CPU 各自文案）。
+- 显存 / 内存资源卡片内边距调整为 `8px 14px 10px`。
+- 对话消息列表自动滚到底部：发送新消息及流式回复增长时持续跟随最新内容。
+- 对话输入快捷键改为 Enter 发送、Ctrl+Enter 换行，并同步更新中英文底部提示。
+- 版本号升至 **1.2.2**；三版安装程序与便携包仍完整保留 v1.2.1 修复的 `llama-server.exe` / `llama-quantize.exe`。
 
 ### v1.2.1（2026-12-27）
 

@@ -19,6 +19,10 @@ export component PageModels inherits Rectangle {
     in-out property <bool> selected-loaded: false;
     in-out property <string> selected-name: "";
     in-out property <bool> show-param-desc: true;
+    property <length> param-row-h: root.show-param-desc ? 84px : 46px;
+    property <length> param-snap-rel: 0px;
+    property <float> param-snap-steps: 0.0;
+    property <bool> param-snap-lock: false;
     in-out property <string> sort-label: "默认";
     callback batch-delete();
     callback batch-toggle();
@@ -339,9 +343,20 @@ export component PageModels inherits Rectangle {
                                 }
                             }
 
-                            if root.selected-name != "" : ScrollView {
+                            if root.selected-name != "" : Rectangle {
                                 width: parent.width;
                                 height: parent.height;
+                                background: transparent;
+
+                                param-scroll := ScrollView {
+                                width: parent.width;
+                                height: parent.height;
+                                changed content-y => {
+                                    if (!root.param-snap-lock) {
+                                        param-snap-timer.running = false;
+                                        param-snap-timer.running = true;
+                                    }
+                                }
                                 VerticalLayout {
                                     width: parent.width;
                                     padding-left: 26px;
@@ -459,10 +474,12 @@ export component PageModels inherits Rectangle {
                                     }
 
                                     // parameters card
-                                    InfoCard {
+                                    param-card := InfoCard {
                                         VerticalLayout {
                                             spacing: 0px;
                                             for p in root.params : Rectangle {
+                                                height: root.param-row-h;
+                                                clip: true;
                                                 border-radius: 10px;
                                                 background: p.changed ? Palette.bg : transparent;
                                                 VerticalLayout {
@@ -545,6 +562,24 @@ export component PageModels inherits Rectangle {
                                         Btn { label: root.en ? "Open models folder" : "打开模型目录"; small: true; clicked => { root.settings-open-dir(); } }
                                         Btn { label: root.en ? "Refresh details" : "刷新详情"; small: true; clicked => { root.refresh-all(); } }
                                         Btn { label: root.en ? "Use in chat" : "用它对话"; small: true; primary: true; clicked => { root.set-tab(1); } }
+                                    }
+                                }
+                                }
+
+                                param-snap-timer := Timer {
+                                    interval: 140ms;
+                                    running: false;
+                                    triggered => {
+                                        self.running = false;
+                                        if (!root.param-snap-lock) {
+                                            root.param-snap-rel = param-scroll.absolute-position.y - param-card.absolute-position.y;
+                                            root.param-snap-steps = clamp(round(root.param-snap-rel / root.param-row-h), 0.0, root.params.length * 1.0);
+                                            if (root.param-snap-rel > -root.param-row-h * 0.5 && root.param-snap-rel < root.params.length * root.param-row-h + root.param-row-h * 0.5) {
+                                                root.param-snap-lock = true;
+                                                param-scroll.content-y = param-scroll.content-y + root.param-snap-rel - root.param-snap-steps * root.param-row-h;
+                                                root.param-snap-lock = false;
+                                            }
+                                        }
                                     }
                                 }
                             }

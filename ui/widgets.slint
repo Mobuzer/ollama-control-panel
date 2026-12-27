@@ -185,7 +185,7 @@ export component SoftInput inherits Rectangle {
         selection-foreground-color: #FFFFFF;
         edited => { root.edited(self.text); }
     }
-    if root.text == "" : Text {
+    if root.text == "" && !input.has-focus && root.placeholder-text != "" : Text {
         x: 11px;
         width: max(1px, parent.width - 22px);
         height: parent.height;
@@ -205,6 +205,7 @@ export component SoftArea inherits Rectangle {
     in property <bool> flat: false;
     in property <length> font-size: 12px;
     in property <string> font-family: "Microsoft YaHei UI";
+    callback enter();
 
     background: root.flat ? transparent : Palette.surface;
     border-width: root.flat ? 0px : 1px;
@@ -226,8 +227,20 @@ export component SoftArea inherits Rectangle {
         selection-background-color: Palette.selection;
         selection-foreground-color: #FFFFFF;
         accessible-role: none;
+        key-pressed(event) => {
+            if (event.text == "\n" && !event.modifiers.control) {
+                root.enter();
+                accept
+            } else if (event.modifiers.control && event.text == "\n") {
+                input.text = input.text + "\n";
+                input.set-selection-offsets(999999, 999999);
+                accept
+            } else {
+                reject
+            }
+        }
     }
-    if root.text == "" && root.placeholder-text != "" : Text {
+    if root.text == "" && !input.has-focus && root.placeholder-text != "" : Text {
         x: root.flat ? 5px : 11px;
         y: root.flat ? 3px : 8px;
         width: max(1px, root.width - (root.flat ? 10px : 22px));

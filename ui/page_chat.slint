@@ -114,9 +114,12 @@ export component PageChat inherits Rectangle {
                         }
                     }
 
-                    if root.chat-msgs.length > 0 : ScrollView {
+                    if root.chat-msgs.length > 0 : chat-scroll := ScrollView {
                         vertical-stretch: 1;
                         width: parent.width;
+                        changed content-height => {
+                            chat-scroll.content-y = min(0px, chat-scroll.visible-height - chat-scroll.content-height);
+                        }
                         VerticalLayout {
                             width: parent.width;
                             padding-left: 26px;
@@ -189,13 +192,19 @@ export component PageChat inherits Rectangle {
                                     placeholder-text: root.en ? "Message the selected model…" : "给所选模型发消息…";
                                     font-size: 13px;
                                     font-family: "Microsoft YaHei UI";
+                                    enter() => {
+                                        if (!root.chat-busy && root.chat-models.length > 0) {
+                                            root.chat-dropdown-open = false;
+                                            root.chat-send();
+                                        }
+                                    }
                                 }
                             }
                             HorizontalLayout {
                                 spacing: 8px;
                                 cross-axis-alignment: center;
                                 Text {
-                                    text: root.en ? "Ollama chat · local" : "Ollama 对话 · 本地";
+                                    text: root.en ? "Ollama chat · local · Enter to send · Ctrl+Enter for a new line" : "Ollama 对话 · 本地 · Enter 发送 · Ctrl+Enter 换行";
                                     font-size: 10px;
                                     color: Palette.muted;
                                     vertical-alignment: center;

@@ -1,4 +1,40 @@
-# Ollama 控制面板 v1.2.1（NVIDIA 版）— 更新说明
+# Ollama 控制面板 v1.2.2（NVIDIA 版）— 更新说明
+
+发布时间：2026-12-27 · 适用：Windows 10 / 11 x64
+
+本版是体验与验收整改版本，包含验收清单中的 6 项整改，以及对话消息列表自动贴底和输入框快捷键调整。
+
+## 本版改动
+
+- **服务页 PID**：运行中显示真实 Ollama 引擎进程号（仅当端口占用进程为 ollama 时），未运行时显示 `—`，与上方「状态」行区分。
+- **中文输入法预输入**：输入框获得焦点后隐藏 placeholder，避免预编辑文字与占位文字重叠。
+- **模型参数滚动**：参数行固定整行高度；滚动停止后自动对齐到参数行边界，不再露出上一条说明的半截文字。
+- **引擎页版本说明**：按当前安装版本显示引擎组成（NVIDIA：CPU + Vulkan + CUDA 12 / CUDA 13；AMD：CPU + Vulkan + ROCm 7.1；CPU：CPU + Vulkan）。
+- **资源占用卡片**：显存 / 内存卡片内边距调整为 `8px 14px 10px`。
+- **对话自动贴底**：发送新消息后自动滚动到最新消息；模型流式回复不断变长时也持续跟随到底部，不用再手动滚轮。
+- **对话快捷键**：改为 **Enter 发送、Ctrl+Enter 换行**（输入框底部中英文提示同步更新）。
+- **沿用 v1.2.1 引擎修复**：三版仍完整保留官方 Ollama v0.40.26 的 `llama-server.exe` 与 `llama-quantize.exe`，模型可正常载入。
+- **版本号**：升至 **1.2.2**（Cargo.toml / exe 资源版本 / 面板版本展示）。
+
+## 升级方式
+
+- 已安装 v1.2.0 或 v1.2.1 的用户：关闭正在运行的面板，运行同版本类型的 v1.2.2 安装程序直接原位覆盖即可，会保留 `models\`、`data\`、设置与已下载模型。
+- 便携包用户：用 v1.2.2 包覆盖旧目录并保留 `models\` 与 `data\`，或解压到新目录后迁移这两项。
+
+## 发布包说明
+
+- 三版齐发，每版均含 **安装程序 exe** 与 **便携包 zip**：
+  - `OllamaControlPanel-v1.2.2-NVIDIA-installer.exe` / `OllamaControlPanel-v1.2.2-NVIDIA-portable.zip`（CPU + Vulkan + CUDA 12 / 13）
+  - `OllamaControlPanel-v1.2.2-AMD-installer.exe` / `OllamaControlPanel-v1.2.2-AMD-portable.zip`（CPU + Vulkan + ROCm v7_1）
+  - `OllamaControlPanel-v1.2.2-CPU-installer.exe` / `OllamaControlPanel-v1.2.2-CPU-portable.zip`（CPU + Vulkan）
+- 校验：`SHA256SUMS.txt`（六个发布包 + 面板 exe 的 SHA-256）。
+- 安装程序路径与升级策略不变：同类型安装自动识别旧目录并原位升级。
+
+---
+
+# 历史版本更新说明（v1.2.2 已包含）
+
+## v1.2.1（2026-12-27）
 
 发布时间：2026-12-27 · 适用：Windows 10 / 11 x64
 

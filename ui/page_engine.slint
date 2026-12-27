@@ -5,6 +5,7 @@ import { Palette, Btn, Chip, SoftInput, SoftArea, NavItem, PillSwitch, ThinBar, 
 export component PageEngine inherits Rectangle {
     in-out property <bool> en: false;
     in-out property <bool> engine-bundled: false;
+    in-out property <string> engine-edition: "CPU";
     in-out property <bool> engine-busy: false;
     in-out property <bool> engine-checking: false;
     in-out property <string> engine-dir: "";
@@ -103,7 +104,9 @@ export component PageEngine inherits Rectangle {
                                         color: Palette.muted;
                                         wrap: TextWrap.word-wrap;
                                     }
-                                    HintText { text: root.en ? "The portable bundle keeps the official Ollama engine (CPU + Vulkan slim build) and follows official releases with SHA-256 verification, atomic switch and rollback." : "便携包内置官方 Ollama 引擎（CPU + Vulkan 混合精简版），跟随官方发布更新，带 SHA-256 校验、原子切换与失败回滚，不修改官方引擎本体。"; }
+                                    HintText { text: root.en
+                                        ? (root.engine-edition == "NVIDIA" ? "The portable bundle keeps the official Ollama engine (NVIDIA build: CPU + Vulkan + CUDA 12 / 13) and follows official releases with SHA-256 verification, atomic switch and rollback." : (root.engine-edition == "AMD" ? "The portable bundle keeps the official Ollama engine (AMD build: CPU + Vulkan + ROCm 7.1) and follows official releases with SHA-256 verification, atomic switch and rollback." : "The portable bundle keeps the official Ollama engine (CPU build: CPU + Vulkan) and follows official releases with SHA-256 verification, atomic switch and rollback."))
+                                        : (root.engine-edition == "NVIDIA" ? "便携包内置官方 Ollama 引擎（NVIDIA 版：CPU + Vulkan + CUDA 12 / CUDA 13），跟随官方发布更新，带 SHA-256 校验、原子切换与失败回滚，不修改官方引擎本体。" : (root.engine-edition == "AMD" ? "便携包内置官方 Ollama 引擎（AMD 版：CPU + Vulkan + ROCm 7.1），跟随官方发布更新，带 SHA-256 校验、原子切换与失败回滚，不修改官方引擎本体。" : "便携包内置官方 Ollama 引擎（CPU 版：CPU + Vulkan），跟随官方发布更新，带 SHA-256 校验、原子切换与失败回滚，不修改官方引擎本体。")); }
                                     HorizontalLayout {
                                         spacing: 8px;
                                         cross-axis-alignment: center;

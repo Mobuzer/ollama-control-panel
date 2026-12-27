@@ -571,10 +571,18 @@ fn render_service(ui: &AppWindow, st: &mut AppState) {
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| l(en, "未找到 ollama.exe", "ollama.exe not found"));
     let running = settings::process_running("ollama.exe") || settings::process_running("ollama app.exe");
+    let pid_text = if running {
+        match settings::port_owner(st.settings.port()) {
+            Some((image, pid)) if image.to_ascii_lowercase().contains("ollama") => pid.to_string(),
+            _ => "—".to_string(),
+        }
+    } else {
+        "—".to_string()
+    };
     ui.set_svc_version((if st.version.is_empty() { "—".to_string() } else { st.version.clone() }).into());
     ui.set_svc_base(st.settings.host.clone().into());
     ui.set_svc_exe(exe.into());
-    ui.set_svc_pid(l(en, if running { "运行中" } else { "未运行" }, if running { "running" } else { "not running" }).into());
+    ui.set_svc_pid(pid_text.into());
     ui.set_svc_task(st.svc_task.clone().into());
     ui.set_svc_busy(st.svc_busy);
     ui.set_autostart(st.settings.autostart);
@@ -723,6 +731,7 @@ fn render_engine(ui: &AppWindow, st: &mut AppState) {
         .map(|p| p.starts_with(app_dir.join("engine")) || p.parent() == Some(app_dir.as_path()))
         .unwrap_or(false);
     ui.set_engine_bundled(bundled);
+    ui.set_engine_edition(update::edition().into());
     ui.set_engine_version((if st.version.is_empty() { "—".to_string() } else { st.version.clone() }).into());
     ui.set_engine_exe(
         exe.as_ref()

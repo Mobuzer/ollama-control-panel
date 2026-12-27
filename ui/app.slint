@@ -129,6 +129,7 @@ export component AppWindow inherits Window {
 
     // engine
     in-out property <bool> engine-bundled: false;
+    in-out property <string> engine-edition: "CPU";
     in-out property <string> engine-version: "—";
     in-out property <string> engine-dir: "";
     in-out property <string> engine-exe: "";
@@ -418,9 +419,9 @@ export component AppWindow inherits Window {
                 border-color: Palette.border;
 
                 VerticalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    padding-top: 10px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 8px;
                     padding-bottom: 10px;
                     spacing: 7px;
                     Text {
@@ -612,6 +613,7 @@ export component AppWindow inherits Window {
     engine-check() => { root.engine-check(); }
     engine-checking <=> root.engine-checking;
     engine-dir <=> root.engine-dir;
+    engine-edition <=> root.engine-edition;
     engine-exe <=> root.engine-exe;
     engine-latest <=> root.engine-latest;
     engine-open-release() => { root.engine-open-release(); }
