@@ -1,12 +1,22 @@
+# Ollama Control Panel
+
+**A lightweight, portable, native Windows GUI for Ollama — written in Rust + Slint.** No Node.js, no browser shell, and no separate Ollama installation required: the official Ollama engine is bundled and stays inside the app folder.
+
+[**Download v1.2.2 — NVIDIA installer (recommended)**](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-NVIDIA-installer.exe) · [All releases](../../releases) · [中文说明](#ollama-控制面板)
+
+![Ollama Control Panel main window](assets/screenshot-main.png)
+
+**Why this one:** native desktop UI (not an Electron/browser wrapper), portable folder layout, built-in official Ollama engine, model library, per-model parameter recommendations with hard memory limits, local chat, logs, and both panel and engine update channels — for Windows 10 / 11 x64. The NVIDIA installer is currently unsigned, so Windows SmartScreen may show “Unknown publisher”; verify the download against `SHA256SUMS.txt` on the release page.
+
+---
+
 # Ollama 控制面板
 
 轻量、便携的 Windows **Ollama 图形化管理面板**，使用 **Rust + Slint** 原生界面编写，不依赖浏览器 / Edge 外壳、Node.js 或系统安装的 Ollama。程序、内置官方 Ollama 引擎、模型与设置都放在同一个文件夹里；默认模型目录为程序目录下的 `models\`，删除文件夹即清理干净。
 
 > 当前发布版本：**v1.2.2**（2026-12-27）· Windows 10 / 11 x64
 
-## 界面截图
-
-![Ollama 控制面板主界面](assets/screenshot-main.png)
+## 参数推荐界面
 
 ![参数推荐（内存硬钳制）](assets/screenshot-recommendation.png)
 
@@ -24,7 +34,7 @@
 
 体积参考：CPU 版约 43 MB（解压后约 114 MB）；AMD 版约 384 MB（解压后约 1.6 GB，引擎含 ROCm 7.1）；NVIDIA 版约 1.7 GB（解压后约 2.5 GB，引擎含 CUDA 12 / 13）。
 
-- 不确定选哪个时，选 **CPU 版**：兼容性最好、体积最小；它也能在 NVIDIA / AMD 机器上通过 Vulkan 或 CPU 运行。
+- 不确定选哪个时，优先选 **NVIDIA 版**：主流 NVIDIA 显卡可直接使用 CUDA / Vulkan，CUDA 不可用时自动回退 CPU；没有 NVIDIA 显卡或只需要最小体积时，选 **CPU 版**（兼容性最好、体积最小）。
 - **NVIDIA 版**包含 CUDA 12 与 CUDA 13 两套运行时，需要较新的 NVIDIA 驱动；CUDA 不可用时自动回退 Vulkan / CPU。
 - **AMD 版**包含官方 ROCm 7.1（`rocm_v7_1`）运行时；不被 ROCm 支持的显卡会自动回退 Vulkan / CPU。⚠️ AMD 版已验证引擎可启动到 API 0.40.26、面板可拉起引擎并回退 Vulkan / CPU，**尚未在 AMD 实机完成 ROCm 推理验证**。
 - 三个版本可以安装到不同目录共存（安装程序使用各自的目录、快捷方式与卸载项）。
