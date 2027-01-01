@@ -57,7 +57,7 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
         if input.is_empty() {
             return;
         }
-        let (model, host, messages, options, cancel, buf, en) = {
+        let (model, host, messages, options, cancel, buf, _en) = {
             let mut st = lock(&state_c);
             if st.chat_busy {
                 return;
@@ -129,10 +129,11 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                             }
                         }
                         Err(e) => {
-                            ui.set_chat_status(format!("{}: {e}", l(en, "出错", "Error")).into());
+                            let why = explain_error(en, &e);
+                            ui.set_chat_status(format!("{}: {why}", l(en, "出错", "Error")).into());
                             if let Some(last) = st.chat.last_mut() {
                                 if last.1.trim().is_empty() {
-                                    last.1 = format!("{}: {e}", l(en, "请求失败", "Request failed"));
+                                    last.1 = format!("{}: {why}", l(en, "请求失败", "Request failed"));
                                 }
                             }
                         }

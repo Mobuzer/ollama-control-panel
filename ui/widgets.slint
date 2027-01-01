@@ -109,7 +109,7 @@ export component Btn inherits Rectangle {
         : !root.active
             ? Palette.surface
             : root.primary
-                ? (ta.has-hover ? Palette.text : Palette.text)
+                ? (ta.has-hover ? (Palette.dark ? Palette.borderStrong : Palette.text) : Palette.ink)
                 : root.danger
                     ? (ta.has-hover ? Palette.faint : Palette.surface)
                     : root.ghost
@@ -164,6 +164,7 @@ export component SoftInput inherits Rectangle {
     in property <length> font-size: 12px;
     in property <string> font-family: "Microsoft YaHei UI";
     callback edited(text: string);
+    callback accepted();
 
     height: 32px;
     background: Palette.bg;
@@ -171,6 +172,10 @@ export component SoftInput inherits Rectangle {
     border-color: Palette.border;
     border-radius: 8px;
     clip: true;
+
+    public function focus-input() {
+        input.focus();
+    }
 
     input := TextInput {
         x: 11px;
@@ -184,6 +189,7 @@ export component SoftInput inherits Rectangle {
         selection-background-color: Palette.selection;
         selection-foreground-color: #FFFFFF;
         edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
     }
     if root.text == "" && !input.has-focus && root.placeholder-text != "" : Text {
         x: 11px;
@@ -295,7 +301,10 @@ export component PillSwitch inherits Rectangle {
     width: 42px;
     height: 22px;
     border-radius: 11px;
-    background: root.checked ? Palette.ink : Palette.muted;
+    // 深色主题：开=强调蓝轨道+白旋钮，关=深灰轨道+浅灰旋钮（避免浅灰轨道被误读为“开”）
+    background: root.checked
+        ? (Palette.dark ? Palette.accent : Palette.ink)
+        : (Palette.dark ? Palette.borderStrong : Palette.muted);
 
     Rectangle {
         x: root.checked ? parent.width - 19px : 3px;
@@ -303,7 +312,7 @@ export component PillSwitch inherits Rectangle {
         width: 16px;
         height: 16px;
         border-radius: 8px;
-        background: Palette.surface;
+        background: Palette.dark ? (root.checked ? Palette.onInk : Palette.textSub) : Palette.surface;
         drop-shadow-blur: 3px;
         drop-shadow-offset-y: 1px;
         drop-shadow-color: #26000000;

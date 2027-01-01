@@ -279,12 +279,12 @@ export component AppWindow inherits Window {
                 width: (parent.width - 4px) / 2;
                 height: parent.height - 4px;
                 border-radius: 6px;
-                background: root.en ? transparent : Palette.onInk;
+                background: root.en ? transparent : (root.dark ? Palette.text : Palette.onInk);
                 Text {
                     text: "中";
                     font-size: 11px;
                     font-weight: root.en ? 400 : 600;
-                    color: root.en ? Palette.muted : Palette.text;
+                    color: root.en ? Palette.muted : (root.dark ? Palette.bg : Palette.text);
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -296,12 +296,12 @@ export component AppWindow inherits Window {
                 width: (parent.width - 4px) / 2;
                 height: parent.height - 4px;
                 border-radius: 6px;
-                background: root.en ? Palette.surface : transparent;
+                background: root.en ? (root.dark ? Palette.text : Palette.surface) : transparent;
                 Text {
                     text: "EN";
                     font-size: 10px;
                     font-weight: root.en ? 600 : 400;
-                    color: root.en ? Palette.text : Palette.muted;
+                    color: root.en ? (root.dark ? Palette.bg : Palette.text) : Palette.muted;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -872,9 +872,9 @@ export component AppWindow inherits Window {
 
                 HorizontalLayout {
                     spacing: 8px;
+                    padding-right: 34px;
                     cross-axis-alignment: center;
                     Text { text: root.dialog-title; font-size: 17px; font-weight: 600; color: Palette.text; horizontal-stretch: 1; overflow: elide; }
-                    Btn { label: "✕"; flat: true; small: true; font-family: "Segoe UI Symbol"; active: !root.dialog-busy; clicked => { root.dialog-cancel(); } }
                 }
                 Text { text: root.dialog-hint; font-size: 12px; color: Palette.muted; wrap: TextWrap.word-wrap; }
                 if root.dialog-kind == 5 : HorizontalLayout {
@@ -890,11 +890,15 @@ export component AppWindow inherits Window {
                     }
                     Btn { label: root.en ? "Choose" : "选择文件"; small: true; active: !root.dialog-busy; clicked => { root.dialog-browse(); } }
                 }
-                if root.dialog-show-input : SoftInput {
+                dlg-input := SoftInput {
+                    visible: root.dialog-show-input;
                     height: 34px;
                     text <=> root.dialog-input;
                     placeholder-text: root.dialog-placeholder;
                     font-size: 12px;
+                    accepted => { root.dialog-confirm(); }
+                    // 对话框每次弹出时把键盘焦点收进输入框，避免焦点留在背后的页面搜索框
+                    init => { if (root.dialog-show-input) { self.focus-input(); } }
                 }
                 if root.dialog-kind == 6 : HorizontalLayout {
                     height: 30px;
@@ -1012,22 +1016,59 @@ export component AppWindow inherits Window {
                     spacing: 8px;
                     cross-axis-alignment: center;
                     Rectangle { horizontal-stretch: 1; background: transparent; }
-                    Btn {
+                    if root.dialog-kind != 8 : Btn {
                         label: root.dialog-kind == 6
                             ? (root.scan-scanning ? (root.en ? "Stop scanning" : "停止扫描") : (root.dialog-busy ? (root.en ? "Cancel import" : "取消导入") : (root.en ? "Close" : "关闭")))
                             : (root.en ? "Cancel" : "取消");
-                        active: root.dialog-kind == 6 ? true : !root.dialog-busy;
+                        // 下载（kind 1）进行中仍允许取消：Rust 侧收到 busy 时走 dialog_cancel 标志
+                        active: root.dialog-kind == 6 || root.dialog-kind == 1 ? true : !root.dialog-busy;
                         clicked => { root.dialog-cancel(); }
                     }
-                    if root.dialog-kind == 1 || root.dialog-kind == 2 || root.dialog-kind == 3 || root.dialog-kind == 4 || root.dialog-kind == 5 || root.dialog-kind == 7 : Btn {
+                    if root.dialog-kind == 8 : Btn {
+                        label: root.en ? "Got it" : "我知道了";
+                        primary: true;
+                        active: !root.dialog-busy;
+                        clicked => { root.dialog-confirm(); }
+                    }
+                    if root.dialog-kind == 1 || root.dialog-kind == 2 || root.dialog-kind == 3 || root.dialog-kind == 4 || root.dialog-kind == 5 || root.dialog-kind == 7 || root.dialog-kind == 9 || root.dialog-kind == 10 : Btn {
                         label: root.dialog-kind == 4
                             ? (root.en ? "Delete" : "确认删除")
-                            : (root.dialog-kind == 7 ? (root.en ? "Enable anyway" : "仍要开启") : (root.en ? "Confirm" : "确认"));
+                            : (root.dialog-kind == 7
+                                ? (root.en ? "Enable anyway" : "仍要开启")
+                                : (root.dialog-kind == 9
+                                    ? (root.en ? "Minimize to tray" : "确认并最小化到托盘")
+                                    : (root.dialog-kind == 10
+                                        ? (root.en ? "Update anyway" : "仍要更新")
+                                        : (root.en ? "Confirm" : "确认"))));
                         primary: root.dialog-kind != 2 && root.dialog-kind != 3;
                         danger: root.dialog-kind == 4 || root.dialog-kind == 7;
                         active: !root.dialog-busy;
                         clicked => { root.dialog-confirm(); }
                     }
+                }
+            }
+
+            // 右上角关闭按钮：做成对话框的绝对定位子元素，不参与标题栏布局，保证整个 32×32 热区可点
+            dlg-close := Rectangle {
+                x: parent.width - self.width - 16px;
+                y: 16px;
+                width: 32px;
+                height: 32px;
+                border-radius: 8px;
+                background: dlg-close-ta.has-hover && !root.dialog-busy ? Palette.surfaceAlt : transparent;
+                // 视觉上仍是轻量 ✕，悬停才出现底色
+                dlg-close-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    enabled: !root.dialog-busy;
+                    clicked => { root.dialog-cancel(); }
+                }
+                Text {
+                    text: "✕";
+                    font-size: 13px;
+                    font-family: "Segoe UI Symbol";
+                    color: root.dialog-busy ? Palette.faint : Palette.textSub;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
         }

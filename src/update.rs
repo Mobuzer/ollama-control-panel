@@ -56,17 +56,21 @@ pub fn release_page_url(repo: &str) -> String {
 
 /// Which installer/portable build is this running copy?
 pub fn edition() -> &'static str {
-    let meta_path = settings::app_dir().join("engine").join("engine.json");
-    let edition = fs::read_to_string(meta_path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| v.get("edition").and_then(|x| x.as_str()).map(|x| x.to_string()))
-        .unwrap_or_default();
-    match edition.as_str() {
-        "native-nvidia" => "NVIDIA",
-        "native-amd" => "AMD",
-        _ => "CPU",
-    }
+    // 发行版在安装时就定了，运行期不会变：首次读取后缓存，避免每次渲染都读盘解析
+    static CACHE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let meta_path = settings::app_dir().join("engine").join("engine.json");
+        let edition = fs::read_to_string(meta_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .and_then(|v| v.get("edition").and_then(|x| x.as_str()).map(|x| x.to_string()))
+            .unwrap_or_default();
+        match edition.as_str() {
+            "native-nvidia" => "NVIDIA",
+            "native-amd" => "AMD",
+            _ => "CPU",
+        }
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -108,6 +112,17 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
         }
     }
     false
+}
+
+/// 两个版本号是否相同（忽略前缀 v 与末尾补零，如 v1.2 == 1.2.0）。
+pub fn same_version(a: &str, b: &str) -> bool {
+    let x = version_parts(a);
+    let y = version_parts(b);
+    if x.is_empty() || y.is_empty() {
+        return false;
+    }
+    let n = x.len().max(y.len());
+    (0..n).all(|i| x.get(i).copied().unwrap_or(0) == y.get(i).copied().unwrap_or(0))
 }
 
 fn check_latest_api(agent: &ureq::Agent, repo: &str, suffix: &str, en: bool) -> Result<LatestInfo, String> {
@@ -325,6 +340,17 @@ fn sha256_verify(path: &Path, digest: &str, en: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// 已下载的 .part 可以续传的字节数：文件存在且还没下完就返回它的大小，否则 0（从头下）。
+fn part_resume_offset(part: &Path, total: u64) -> u64 {
+    match fs::metadata(part) {
+        Ok(m) if m.is_file() => {
+            let len = m.len();
+            if len > 0 && (total == 0 || len < total) { len } else { 0 }
+        }
+        _ => 0,
+    }
+}
+
 pub fn download_installer<F>(
     asset: &Asset,
     download_dir: &Path,
@@ -349,6 +375,70 @@ where
     let part_path = download_dir.join(format!("{safe_name}.part"));
     let _ = fs::remove_file(&part_path);
 
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(60))
+        .build();
+    let mut last_err = String::new();
+    for attempt in 1..=3u32 {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = fs::remove_file(&part_path);
+            return Err(if en { "Cancelled".to_string() } else { "已取消".to_string() });
+        }
+        if attempt > 1 {
+            let off = part_resume_offset(&part_path, asset.size);
+            let msg = if en {
+                format!("Download interrupted, retrying ({attempt}/3){}…", if off > 0 { ", resuming" } else { "" })
+            } else {
+                format!("下载被中断，正在重试（{attempt}/3）{}…", if off > 0 { "，从断点继续" } else { "" })
+            };
+            progress(msg, 0.0);
+            std::thread::sleep(Duration::from_millis(900));
+        }
+        match download_installer_once(&agent, asset, &part_path, en, cancel, &mut progress) {
+            Ok(()) => {
+                if final_path.exists() {
+                    let _ = fs::remove_file(&final_path);
+                }
+                fs::rename(&part_path, &final_path).map_err(|e| e.to_string())?;
+                progress(
+                    if en {
+                        format!("Downloaded: {}", final_path.display())
+                    } else {
+                        format!("下载完成：{}", final_path.display())
+                    },
+                    1.0,
+                );
+                return Ok(final_path);
+            }
+            Err(e) => {
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = fs::remove_file(&part_path);
+                    return Err(e);
+                }
+                last_err = e;
+            }
+        }
+    }
+    let _ = fs::remove_file(&part_path);
+    Err(if en {
+        format!("Download failed after 3 attempts: {last_err}")
+    } else {
+        format!("下载失败（已重试 3 次仍未成功）：{last_err}")
+    })
+}
+
+fn download_installer_once<F>(
+    agent: &ureq::Agent,
+    asset: &Asset,
+    part_path: &Path,
+    en: bool,
+    cancel: &AtomicBool,
+    progress: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(String, f32),
+{
     progress(
         if asset.size > 0 {
             if en {
@@ -363,35 +453,52 @@ where
         },
         0.0,
     );
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(15))
-        .timeout_read(Duration::from_secs(60))
-        .build();
-    let resp = agent
+    let offset = part_resume_offset(part_path, asset.size);
+    let mut req = agent
         .get(&asset.url)
-        .set("User-Agent", &format!("OllamaControlPanel/{PANEL_VERSION}"))
-        .call()
-        .map_err(|e| {
-            if en {
-                format!("Download failed: {e}")
-            } else {
-                format!("下载失败：{e}")
-            }
-        })?;
-    let total = resp
+        .set("User-Agent", &format!("OllamaControlPanel/{PANEL_VERSION}"));
+    if offset > 0 {
+        req = req.set("Range", &format!("bytes={offset}-"));
+    }
+    let resp = req.call().map_err(|e| {
+        if en {
+            format!("Download failed: {e}")
+        } else {
+            format!("下载失败：{e}")
+        }
+    })?;
+    let resuming = offset > 0 && resp.status() == 206;
+    let cl = resp
         .header("Content-Length")
         .and_then(|s| s.parse::<u64>().ok())
-        .filter(|n| *n > 0)
-        .unwrap_or(asset.size);
+        .filter(|n| *n > 0);
+    let total = if resuming {
+        if asset.size > 0 {
+            asset.size
+        } else {
+            cl.map(|n| offset + n).unwrap_or(0)
+        }
+    } else {
+        cl.unwrap_or(asset.size)
+    };
+    let (mut file, mut got) = if resuming {
+        let f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(part_path)
+            .map_err(|e| e.to_string())?;
+        (f, offset)
+    } else {
+        let f = File::create(part_path).map_err(|e| e.to_string())?;
+        (f, 0u64)
+    };
     let mut reader = resp.into_reader();
-    let mut file = File::create(&part_path).map_err(|e| e.to_string())?;
     let mut buf = [0u8; 65536];
-    let mut got: u64 = 0;
     let mut last_emit = Instant::now();
     loop {
         if cancel.load(Ordering::Relaxed) {
             drop(file);
-            let _ = fs::remove_file(&part_path);
+            let _ = fs::remove_file(part_path);
             return Err(if en { "Cancelled".to_string() } else { "已取消".to_string() });
         }
         let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
@@ -427,32 +534,28 @@ where
     }
     drop(file);
     if cancel.load(Ordering::Relaxed) {
-        let _ = fs::remove_file(&part_path);
+        let _ = fs::remove_file(part_path);
         return Err(if en { "Cancelled".to_string() } else { "已取消".to_string() });
+    }
+    if total > 0 && got < total {
+        // 不删 .part：下一次重试会用 Range 从断点继续。
+        return Err(if en {
+            format!("Download incomplete: {} / {}", ollama::fmt_bytes(got), ollama::fmt_bytes(total))
+        } else {
+            format!("下载不完整：{} / {}", ollama::fmt_bytes(got), ollama::fmt_bytes(total))
+        });
     }
     if !asset.digest.is_empty() {
         progress(
             if en { "Verifying SHA-256…".to_string() } else { "正在校验 SHA-256…".to_string() },
             0.99,
         );
-        if let Err(e) = sha256_verify(&part_path, &asset.digest, en) {
-            let _ = fs::remove_file(&part_path);
+        if let Err(e) = sha256_verify(part_path, &asset.digest, en) {
+            let _ = fs::remove_file(part_path);
             return Err(e);
         }
     }
-    if final_path.exists() {
-        let _ = fs::remove_file(&final_path);
-    }
-    fs::rename(&part_path, &final_path).map_err(|e| e.to_string())?;
-    progress(
-        if en {
-            format!("Downloaded: {}", final_path.display())
-        } else {
-            format!("下载完成：{}", final_path.display())
-        },
-        1.0,
-    );
-    Ok(final_path)
+    Ok(())
 }
 
 pub fn launch_installer(path: &Path, en: bool) -> Result<(), String> {
@@ -523,5 +626,27 @@ mod tests {
         assert!(find_release_asset(html, "owner/repo", "v1.3.0", "-portable.exe").is_none());
         assert!(find_release_asset(html, "other/repo", "v1.2.0", "-portable.exe").is_none());
         assert!(find_release_asset("", "owner/repo", "v1.2.0", ".exe").is_none());
+    }
+
+    #[test]
+    fn resume_offset_rules() {
+        let dir = std::env::temp_dir().join(format!("ocp-resume-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let part = dir.join("x.part");
+        let _ = fs::remove_file(&part);
+        // 没有 .part：从头下
+        assert_eq!(part_resume_offset(&part, 1000), 0);
+        // 半截文件：从已有长度继续
+        fs::write(&part, vec![0u8; 400]).unwrap();
+        assert_eq!(part_resume_offset(&part, 1000), 400);
+        // 大小未知（服务端没给 Content-Length）：也允许续传
+        assert_eq!(part_resume_offset(&part, 0), 400);
+        // .part 已不小于目标大小（旧残留/异常）：放弃续传从头下
+        assert_eq!(part_resume_offset(&part, 400), 0);
+        assert_eq!(part_resume_offset(&part, 300), 0);
+        // 空文件：从头下
+        fs::write(&part, b"").unwrap();
+        assert_eq!(part_resume_offset(&part, 1000), 0);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

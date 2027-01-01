@@ -211,11 +211,12 @@ where
             return Err(if en { "Cancelled".to_string() } else { "已取消".to_string() });
         }
         if attempt > 1 {
+            let resuming = fs::metadata(zip_path).map(|m| m.len() > 0).unwrap_or(false);
             progress(
                 if en {
-                    format!("Download interrupted, retrying ({attempt}/3)…")
+                    format!("Download interrupted, retrying ({attempt}/3){}…", if resuming { ", resuming" } else { "" })
                 } else {
-                    format!("下载被中断，正在重试（{attempt}/3）…")
+                    format!("下载被中断，正在重试（{attempt}/3）{}…", if resuming { "，从断点继续" } else { "" })
                 },
                 p_lo,
             );
@@ -224,14 +225,16 @@ where
         match download_engine_zip_once(agent, en, cancel, url, size, digest, zip_path, tag, overlay, p_lo, p_hi, progress) {
             Ok(()) => return Ok(()),
             Err(e) => {
-                let _ = fs::remove_file(zip_path);
                 if cancel.load(Ordering::Relaxed) {
                     return Err(e);
                 }
+                // 保留已下载的部分文件，下一次重试会用 Range 从断点续传；
+                // 若是校验失败（文件已是完整长度），下一次会自动按 0 偏移重下。
                 last_err = e;
             }
         }
     }
+    let _ = fs::remove_file(zip_path);
     Err(if en {
         format!("Download failed after 3 attempts: {last_err}")
     } else {
@@ -268,20 +271,48 @@ where
         format!("正在下载 {label}（{}）…", ollama::fmt_bytes(size))
     };
     progress(start_msg, p_lo);
-    let resp = agent
+    let offset = {
+        match fs::metadata(zip_path) {
+            Ok(m) if m.is_file() && m.len() > 0 && (size == 0 || m.len() < size) => m.len(),
+            _ => 0,
+        }
+    };
+    let mut req = agent
         .get(url)
-        .set("User-Agent", "OllamaControlPanel-Native")
+        .set("User-Agent", "OllamaControlPanel-Native");
+    if offset > 0 {
+        req = req.set("Range", &format!("bytes={offset}-"));
+    }
+    let resp = req
         .call()
         .map_err(|e| if en { format!("Download failed: {e}") } else { format!("下载失败: {e}") })?;
-    let total_hint = resp
+    let resuming = offset > 0 && resp.status() == 206;
+    let cl = resp
         .header("Content-Length")
         .and_then(|s| s.parse::<u64>().ok())
-        .filter(|n| *n > 0)
-        .unwrap_or(size);
+        .filter(|n| *n > 0);
+    let total_hint = if resuming {
+        if size > 0 {
+            size
+        } else {
+            cl.map(|n| offset + n).unwrap_or(0)
+        }
+    } else {
+        cl.unwrap_or(size)
+    };
+    let (mut file, mut got) = if resuming {
+        let f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(zip_path)
+            .map_err(|e| e.to_string())?;
+        (f, offset)
+    } else {
+        let f = File::create(zip_path).map_err(|e| e.to_string())?;
+        (f, 0u64)
+    };
     let mut reader = resp.into_reader();
-    let mut file = File::create(zip_path).map_err(|e| e.to_string())?;
     let mut buf = [0u8; 65536];
-    let mut got: u64 = 0;
     let mut last_emit = Instant::now();
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -316,7 +347,7 @@ where
         return Err(if en { "Cancelled".to_string() } else { "已取消".to_string() });
     }
     if total_hint > 0 && got < total_hint {
-        let _ = fs::remove_file(zip_path);
+        // 不删文件：下一次重试从断点续传
         return Err(if en {
             format!("Download incomplete: {} / {}", ollama::fmt_bytes(got), ollama::fmt_bytes(total_hint))
         } else {

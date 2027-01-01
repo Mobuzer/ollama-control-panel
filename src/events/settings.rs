@@ -40,7 +40,7 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
 
 {
     let ui_c = ui.clone();
-    let state_c = state.clone();
+    let _state_c = state.clone();
     ui.on_settings_browse_exe(move || {
         if let Some(p) = rfd::FileDialog::new().add_filter("Ollama", &["exe"]).pick_file() {
             ui_c.set_set_exe(p.to_string_lossy().to_string().into());
@@ -97,7 +97,7 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
 }
 
 {
-    let ui_c = ui.clone();
+    let _ui_c = ui.clone();
     let state_c = state.clone();
     ui.on_settings_open_dir(move || {
         let dir = lock(&state_c).settings.effective_models_dir();
@@ -246,12 +246,12 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                 let subnet = settings::ipv4_network(&ip, prefix);
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = ui_weak.upgrade() {
-                        let en = lock(&state_w).settings.en;
+                        let _en = lock(&state_w).settings.en;
                         let hint_zh = format!(
-                            "本机局域网 IP：{ip}\n当前网段：{subnet}\n\n开启后，同网段任何设备都能使用你的模型（无密码），也能下载或删除模型。Windows 防火墙只放行该网段访问端口 {port}；需要管理员批准，关闭或卸载时会删除规则。"
+                            "本机局域网 IP：{ip}\n将放行网段：{subnet}（仅此网段可访问，端口 {port}）\n\n开启后，同网段任何设备都能使用你的模型（无密码），也能下载或删除模型。\nWindows 防火墙只放行该网段访问端口 {port}；需要管理员批准，关闭或卸载时会删除规则。\n\n确认后会弹出管理员授权窗口（UAC），请点「是」。"
                         );
                         let hint_en = format!(
-                            "Local LAN IP: {ip}\nCurrent subnet: {subnet}\n\nOnce enabled, any device on this subnet can use your models (no password) and pull or delete models. Windows Firewall will only allow this subnet to reach port {port}; administrator approval is required, and the rule is removed when disabled or uninstalled."
+                            "Local LAN IP: {ip}\nSubnet to allow: {subnet} (this subnet only, port {port})\n\nOnce enabled, any device on this subnet can use your models (no password) and pull or delete models.\nWindows Firewall will only allow this subnet to reach port {port}; administrator approval is required, and the rule is removed when disabled or uninstalled.\n\nAfter confirming, a UAC prompt appears — click \"Yes\"."
                         );
                         spawn_dialog_open(&ui, &state_w, 7, "开启局域网访问？", "Enable LAN access?", &hint_zh, &hint_en, "", "", "", false);
                         ui.set_set_lan(false);
@@ -542,7 +542,16 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
             }
             Err(e) => {
                 logging::warn(&format!("import settings failed: {e}"));
-                ui_c.set_notice(format!("{}: {e}", l(en, "导入配置失败", "Import failed")).into());
+                let why = if e.contains("not a settings file") {
+                    l(en, "这不是本程序的配置文件（没有可识别的设置字段）", "Not a settings export from this app (no recognizable settings fields)")
+                } else if e.contains("not a settings object") {
+                    l(en, "文件内容不是 JSON 对象，不是配置文件", "File is not a JSON object; not a settings export")
+                } else if e.contains("expected") || e.contains("line ") && e.contains("column ") {
+                    l(en, &format!("不是有效的 JSON 文件（{e}）"), &format!("Not valid JSON ({e})"))
+                } else {
+                    e.clone()
+                };
+                ui_c.set_notice(format!("{}: {why}", l(en, "导入配置失败", "Import failed")).into());
             }
         }
     });

@@ -275,54 +275,6 @@ pub fn pull_model(
     Ok(())
 }
 
-pub fn create_model(
-    base: &str,
-    name: &str,
-    modelfile: &str,
-    cancel: &AtomicBool,
-    mut on_progress: impl FnMut(String),
-) -> Result<(), String> {
-    let url = format!("{}/api/create", base.trim_end_matches('/'));
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(4))
-        .timeout_read(Duration::from_secs(180))
-        .build();
-    let resp = agent
-        .post(&url)
-        .send_json(json!({"name": name, "modelfile": modelfile, "stream": true}));
-    let resp = match resp {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, r)) => {
-            let t = r.into_string().unwrap_or_default();
-            return Err(format!("HTTP {code} {}", t.chars().take(200).collect::<String>()));
-        }
-        Err(e) => return Err(e.to_string()),
-    };
-    let reader = BufReader::new(resp.into_reader());
-    for line in reader.lines() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("已取消".into());
-        }
-        let line = line.map_err(|e| e.to_string())?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let v: Value = match serde_json::from_str(&line) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        if let Some(err) = v.get("error").and_then(|x| x.as_str()) {
-            return Err(err.to_string());
-        }
-        if let Some(s) = v.get("status").and_then(|x| x.as_str()) {
-            on_progress(s.to_string());
-        }
-        if v.get("done").and_then(|x| x.as_bool()) == Some(true) {
-            break;
-        }
-    }
-    Ok(())
-}
 
 pub fn chat_stream(
     base: &str,

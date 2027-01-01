@@ -18,7 +18,6 @@ pub struct GpuStat {
 pub struct SystemStat {
     pub ram_used_gb: f64,
     pub ram_total_gb: f64,
-    pub commit_limit_gb: f64,
     pub commit_avail_gb: f64,
     pub gpu_name: String,
     pub gpu_used_mb: u64,
@@ -42,10 +41,6 @@ struct MemoryStatusEx {
 #[cfg(target_os = "windows")]
 extern "system" {
     fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
-}
-
-pub fn ram_gb() -> (f64, f64) {
-    ram_and_commit_gb().0
 }
 
 /// Returns ((used_phys, total_phys), (commit_limit, commit_available)).
@@ -135,6 +130,16 @@ fn gpu_name_wmi() -> String {
 
 static STAT_CACHE: OnceLock<Mutex<Option<(Instant, SystemStat)>>> = OnceLock::new();
 
+/// 只看缓存的内存 / 显卡占用，绝不现跑 nvidia-smi / PowerShell。
+/// 首帧占位与“后台预热完再刷”用；缓存超过 10 秒也当作过期返回 None。
+pub fn system_stat_peek() -> Option<SystemStat> {
+    let cache = STAT_CACHE.get()?;
+    let g = cache.lock().ok()?;
+    g.as_ref()
+        .filter(|(at, _)| at.elapsed() < Duration::from_secs(10))
+        .map(|(_, d)| d.clone())
+}
+
 pub fn system_stat() -> SystemStat {
     let cache = STAT_CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = cache.lock() {
@@ -144,13 +149,12 @@ pub fn system_stat() -> SystemStat {
             }
         }
     }
-    let ((ram_used, ram_total), (commit_limit, commit_avail)) = ram_and_commit_gb();
+    let ((ram_used, ram_total), (_commit_limit, commit_avail)) = ram_and_commit_gb();
     let gpu = nvidia_smi();
     let data = if let Some(g) = gpu {
         SystemStat {
             ram_used_gb: ram_used,
             ram_total_gb: ram_total,
-            commit_limit_gb: commit_limit,
             commit_avail_gb: commit_avail,
             gpu_name: g.name,
             gpu_used_mb: g.used_mb,
@@ -160,7 +164,6 @@ pub fn system_stat() -> SystemStat {
         SystemStat {
             ram_used_gb: ram_used,
             ram_total_gb: ram_total,
-            commit_limit_gb: commit_limit,
             commit_avail_gb: commit_avail,
             gpu_name: gpu_name_wmi(),
             gpu_used_mb: 0,

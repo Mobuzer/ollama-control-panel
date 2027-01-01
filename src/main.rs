@@ -12,11 +12,10 @@ mod update;
 
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
-use std::collections::{BTreeMap, HashSet};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::collections::BTreeMap;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -28,7 +27,7 @@ slint::include_modules!();
 use params::*;
 use scan::*;
 
-use i18n::{chat_status, l};
+use i18n::{chat_status, explain_error, l};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
@@ -48,7 +47,6 @@ struct Snap {
     error: String,
     models: Vec<ollama::ModelInfo>,
     running: Vec<ollama::RunningInfo>,
-    stat: sysinfo::SystemStat,
 }
 
 #[derive(Clone)]
@@ -111,10 +109,15 @@ struct AppState {
     gpu_hist: Vec<f32>,
     last_hist_sample: std::time::Instant,
     batch_mode: bool,
+    batch_busy: bool,
     checked: std::collections::BTreeSet<String>,
     rows: Vec<String>,
     pull_queue: Vec<String>,
 }
+
+/// 启动首屏探测（tasklist / netstat / nvidia-smi）是否已在后台预热完成。
+/// 为 false 时渲染函数只看缓存、绝不起外部进程，保证窗口第一帧不被几百毫秒的探测卡住。
+static PROBES_READY: AtomicBool = AtomicBool::new(false);
 
 impl AppState {
     fn new(s: settings::Settings) -> Self {
@@ -165,6 +168,7 @@ impl AppState {
             panel_asset: None,
             panel_cancel: Arc::new(AtomicBool::new(false)),
             batch_mode: false,
+            batch_busy: false,
             checked: std::collections::BTreeSet::new(),
             rows: Vec::new(),
             pull_queue: Vec::new(),
@@ -275,7 +279,13 @@ fn render_sidebar(ui: &AppWindow, st: &mut AppState) {
     ui.set_status_title(title.into());
     ui.set_status_sub(sub.into());
 
-    let stat = sysinfo::system_stat();
+    // 启动首屏：后台预热完成前只读缓存（不现起 tasklist / netstat / nvidia-smi），窗口先出来不卡；
+    // 预热完成后 PROBES_READY 置真并主动再画一次侧栏与服务页。
+    let stat = if PROBES_READY.load(Ordering::Relaxed) {
+        sysinfo::system_stat()
+    } else {
+        sysinfo::system_stat_peek().unwrap_or_default()
+    };
     let ram_pct = if stat.ram_total_gb > 0.0 { (stat.ram_used_gb / stat.ram_total_gb) as f32 } else { 0.0 };
     let gpu_pct = if stat.gpu_total_mb > 0 { stat.gpu_used_mb as f32 / stat.gpu_total_mb as f32 } else { 0.0 };
     let ram_norm = ram_pct.clamp(0.0, 1.0);
@@ -287,10 +297,17 @@ fn render_sidebar(ui: &AppWindow, st: &mut AppState) {
         st.ram_hist.push(ram_norm);
         st.gpu_hist.push(gpu_norm);
     }
-    ui.set_ram_hist(slint::ModelRc::new(slint::VecModel::from(st.ram_hist.clone())));
-    ui.set_gpu_hist(slint::ModelRc::new(slint::VecModel::from(st.gpu_hist.clone())));
+    sync_rows(ui.get_ram_hist(), st.ram_hist.clone(), |m| ui.set_ram_hist(m));
+    sync_rows(ui.get_gpu_hist(), st.gpu_hist.clone(), |m| ui.set_gpu_hist(m));
     ui.set_ram_pct(ram_norm);
-    ui.set_ram_text(format!("{:.1}/{:.1} GB", stat.ram_used_gb, stat.ram_total_gb).into());
+    ui.set_ram_text(
+        if stat.ram_total_gb > 0.0 {
+            format!("{:.1}/{:.1} GB", stat.ram_used_gb, stat.ram_total_gb)
+        } else {
+            "—".to_string()
+        }
+        .into(),
+    );
     ui.set_gpu_pct(gpu_pct.clamp(0.0, 1.0));
     ui.set_gpu_text(
         if stat.gpu_total_mb > 0 {
@@ -332,9 +349,30 @@ fn render_sidebar(ui: &AppWindow, st: &mut AppState) {
             checked: st.checked.contains(&m.name),
         })
         .collect();
-    ui.set_models(ModelRc::new(VecModel::from(rows)));
+    sync_rows(ui.get_models(), rows, |m| ui.set_models(m));
 
-    ui.set_running(ModelRc::new(VecModel::from(run_rows(st, en))));
+    sync_rows(ui.get_running(), run_rows(st, en), |m| ui.set_running(m));
+}
+
+/// 列表增量同步：每 5 秒轮询都会重画侧栏，以前每次都整张替换 ModelRc，
+/// 模型一多就整列重建（行悬停高亮闪一下、滚动位置被拽回顶部）。
+/// 行数没变就只改内容有变化的行；行数变了才整张换掉。
+fn sync_rows<T: PartialEq + Clone + 'static>(
+    current: ModelRc<T>,
+    rows: Vec<T>,
+    apply: impl FnOnce(ModelRc<T>),
+) {
+    if let Some(vm) = current.as_any().downcast_ref::<VecModel<T>>() {
+        if vm.row_count() == rows.len() {
+            for (i, r) in rows.into_iter().enumerate() {
+                if vm.row_data(i).as_ref() != Some(&r) {
+                    vm.set_row_data(i, r);
+                }
+            }
+            return;
+        }
+    }
+    apply(ModelRc::new(VecModel::from(rows)));
 }
 
 /// 开始下载（拉取）一个模型；结束后若状态里有排队中的名字则自动继续。
@@ -436,7 +474,7 @@ fn render_selected(ui: &AppWindow, st: &mut AppState) {
             push(l(en, "自动释放", "Expires"), u);
         }
     }
-    if let Some(s) = show.as_ref() {
+    if let Some(_s) = show.as_ref() {
         let ctx_txt = if let Some(v) = raw.get("num_ctx") {
             format!("{v} · Modelfile")
         } else {
@@ -471,7 +509,7 @@ fn render_selected(ui: &AppWindow, st: &mut AppState) {
         };
         push(l(en, "详情", "Details"), msg);
     }
-    ui.set_sel_info(ModelRc::new(VecModel::from(info)));
+    sync_rows(ui.get_sel_info(), info, |m| ui.set_sel_info(m));
 
     let base = auto_caps(show.as_ref(), model.as_ref());
     let overrides = st.settings.model_caps.get(&name).cloned().unwrap_or_default();
@@ -487,7 +525,7 @@ fn render_selected(ui: &AppWindow, st: &mut AppState) {
         let on = overrides.get(*k).copied().unwrap_or(base[i]);
         caps.push(CapRow { name: label.as_str().into(), on, idx: i as i32 });
     }
-    ui.set_caps(ModelRc::new(VecModel::from(caps)));
+    sync_rows(ui.get_caps(), caps, |m| ui.set_caps(m));
 
     // params
     let schema = param_schema();
@@ -524,7 +562,7 @@ fn render_selected(ui: &AppWindow, st: &mut AppState) {
             reload: def.reload,
         });
     }
-    ui.set_params(ModelRc::new(VecModel::from(rows)));
+    sync_rows(ui.get_params(), rows, |m| ui.set_params(m));
     ui.set_params_changed(changed_count as i32);
     ui.set_show_param_desc(st.show_param_desc);
 }
@@ -546,22 +584,39 @@ fn render_chat_models(ui: &AppWindow, st: &mut AppState) {
         st.settings.chat_model = names[idx].clone();
     }
     let sh: Vec<SharedString> = names.into_iter().map(|n| n.into()).collect();
-    ui.set_chat_models(ModelRc::new(VecModel::from(sh)));
+    sync_rows(ui.get_chat_models(), sh, |m| ui.set_chat_models(m));
     ui.set_chat_model_index(idx as i32);
     ui.set_chat_busy(st.chat_busy);
     render_chat(ui, st);
 }
 
+fn chat_row(role: &str, content: &str) -> ChatMsg {
+    ChatMsg {
+        role: role.into(),
+        content: content.into(),
+        chars: content.chars().count() as i32,
+    }
+}
+
 fn render_chat(ui: &AppWindow, st: &AppState) {
-    let rows: Vec<ChatMsg> = st
-        .chat
-        .iter()
-        .map(|(role, content)| ChatMsg {
-            role: role.clone().into(),
-            content: content.clone().into(),
-            chars: content.chars().count() as i32,
-        })
-        .collect();
+    // 流式输出时每 70ms 调一次。以前每次整表重建 VecModel：消息一多就会整列重排 + 滚动条跳。
+    // 现在条数不变就只更新内容变了的那一行（流式期间通常就是最后一行）。
+    let model = ui.get_chat_msgs();
+    if let Some(vm) = model.as_any().downcast_ref::<VecModel<ChatMsg>>() {
+        if vm.row_count() == st.chat.len() {
+            for (i, (role, content)) in st.chat.iter().enumerate() {
+                let same = match vm.row_data(i) {
+                    Some(cur) => cur.role.as_str() == role.as_str() && cur.content.as_str() == content.as_str(),
+                    None => false,
+                };
+                if !same {
+                    vm.set_row_data(i, chat_row(role, content));
+                }
+            }
+            return;
+        }
+    }
+    let rows: Vec<ChatMsg> = st.chat.iter().map(|(role, content)| chat_row(role, content)).collect();
     ui.set_chat_msgs(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -570,9 +625,18 @@ fn render_service(ui: &AppWindow, st: &mut AppState) {
     let exe = settings::find_engine_exe(&st.settings)
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| l(en, "未找到 ollama.exe", "ollama.exe not found"));
-    let running = settings::process_running("ollama.exe") || settings::process_running("ollama app.exe");
+    let (running, owner) = if PROBES_READY.load(Ordering::Relaxed) {
+        let running = settings::process_running_cached("ollama.exe") || settings::process_running_cached("ollama app.exe");
+        let owner = if running { settings::port_owner_cached(st.settings.port()) } else { None };
+        (running, owner)
+    } else {
+        let running = settings::process_running_peek("ollama.exe").unwrap_or(false)
+            || settings::process_running_peek("ollama app.exe").unwrap_or(false);
+        let owner = if running { settings::port_owner_peek(st.settings.port()).flatten() } else { None };
+        (running, owner)
+    };
     let pid_text = if running {
-        match settings::port_owner(st.settings.port()) {
+        match owner {
             Some((image, pid)) if image.to_ascii_lowercase().contains("ollama") => pid.to_string(),
             _ => "—".to_string(),
         }
@@ -797,7 +861,7 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
                 meta.push_str(&e.note);
             }
             let need = required_space_bytes(e.size);
-            let no_space = target_free.map(|f| need > f).unwrap_or(false);
+            let no_space = target_free.map(|f| !space_allows(e.size, f)).unwrap_or(false);
             if no_space && (e.state == "ready" || e.state == "error") {
                 if let Some(f) = target_free {
                     meta.push_str(&format!(
@@ -834,7 +898,7 @@ fn render_scan(ui: &AppWindow, st: &AppState) {
             }
         })
         .collect();
-    ui.set_scan_items(ModelRc::new(VecModel::from(rows)));
+    sync_rows(ui.get_scan_items(), rows, |m| ui.set_scan_items(m));
     let summary = if st.scan_scanning {
         l(en, "正在扫描磁盘…", "Scanning disks…").to_string()
     } else if st.scan_items.is_empty() {
@@ -874,20 +938,27 @@ fn render_all(ui: &AppWindow, st: &mut AppState) {
 
 fn take_snapshot(s: &settings::Settings) -> Snap {
     let host = s.effective_host();
-    match ollama::get_version(&host) {
-        Ok(version) => {
-            let models = ollama::list_models(&host).unwrap_or_default();
-            let running = ollama::list_running(&host).unwrap_or_default();
-            let stat = sysinfo::system_stat();
-            Snap { online: true, version, error: String::new(), models, running, stat }
-        }
+    // 三个接口并发请求：以前串行，服务刚起来或机器慢时首屏要连等三轮；
+    // 现在总耗时 ≈ 最慢的那一个（服务离线时两个列表请求一起秒失败，可忽略）。
+    let host_ref = host.as_str();
+    let (vr, models, running) = std::thread::scope(|sc| {
+        let t_ver = sc.spawn(|| ollama::get_version(host_ref));
+        let t_models = sc.spawn(|| ollama::list_models(host_ref));
+        let t_running = sc.spawn(|| ollama::list_running(host_ref));
+        let vr = t_ver.join().unwrap_or_else(|_| Err("snapshot thread panicked".to_string()));
+        let models: Vec<ollama::ModelInfo> = t_models.join().unwrap_or_else(|_| Ok(Vec::new())).unwrap_or_default();
+        let running: Vec<ollama::RunningInfo> = t_running.join().unwrap_or_else(|_| Ok(Vec::new())).unwrap_or_default();
+        (vr, models, running)
+    });
+    // 快照本身用不到内存/显卡占用（那是 render_sidebar 每次刷新自己取的），这里不跑 nvidia-smi。
+    match vr {
+        Ok(version) => Snap { online: true, version, error: String::new(), models, running },
         Err(e) => Snap {
             online: false,
             version: String::new(),
             error: e,
             models: Vec::new(),
             running: Vec::new(),
-            stat: sysinfo::system_stat(),
         },
     }
 }
@@ -1024,6 +1095,16 @@ fn refresh_async(ui: &AppWindow, state: &Arc<Mutex<AppState>>, full: bool) {
     });
 }
 
+/// 拉取中断（断网 / 服务端错误，非用户取消）后的重试计划：
+/// 把失败的模型名放回队首（已在队列里就不重复插），返回「先拉谁 + 后面排谁」的完整顺序。
+/// 调用方把它填回输入框，用户再点确认就能从断点继续把整条队列跑完。
+pub(crate) fn pull_retry_plan(failed: &str, queue: &mut Vec<String>) -> Vec<String> {
+    if !queue.iter().any(|n| n == failed) {
+        queue.insert(0, failed.to_string());
+    }
+    queue.clone()
+}
+
 fn spawn_dialog_open(ui: &AppWindow, state: &Arc<Mutex<AppState>>, kind: i32, title_zh: &str, title_en: &str, hint_zh: &str, hint_en: &str, input: &str, placeholder_zh: &str, placeholder_en: &str, show_input: bool) {
     let en = {
         let mut st = lock(state);
@@ -1054,52 +1135,58 @@ fn close_dialog(ui: &AppWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_dialog_status(SharedString::default());
 }
 
-fn refresh_after_dialog(ui_weak: slint::Weak<AppWindow>, state: Arc<Mutex<AppState>>, select_after: Option<String>) {
-    let settings_clone = { lock(&state).settings.clone() };
-    let state_c = state.clone();
-    thread::spawn(move || {
-        let snap = take_snapshot(&settings_clone);
-        let mdir = settings_clone.effective_models_dir();
-        let (bytes, files) = settings::dir_stats(Path::new(&mdir));
-        let dir_info = format!(
-            "{}: {} · {} {} · {}",
-            if settings_clone.en { "Models folder" } else { "模型目录" },
-            mdir,
-            files,
-            if settings_clone.en { "files" } else { "个文件" },
-            ollama::fmt_bytes(bytes)
-        );
-        post(ui_weak, state_c, move |ui, st, state_arc| {
-            apply_snapshot(ui, st, snap);
-            st.models_dir_info = dir_info;
-            let mut need_show: Option<(String, u64)> = None;
-            if let Some(name) = select_after {
-                if st.models.iter().any(|m| m.name == name) {
-                    st.selected = name.clone();
-                    st.show = None;
-                    st.show_error.clear();
-                    st.show_req += 1;
-                    st.settings.last_model = name.clone();
-                    let _ = settings::save_settings(&st.settings);
-                    need_show = Some((name, st.show_req));
-                }
-            }
-            if st.selected.is_empty() && !st.models.is_empty() {
-                let want = st.models[0].name.clone();
-                st.selected = want.clone();
-                st.show = None;
-                st.show_error.clear();
-                st.show_req += 1;
-                need_show = Some((want, st.show_req));
-            }
-            render_all(ui, st);
-            if let Some((name, req)) = need_show {
-                let host = st.settings.effective_host();
-                spawn_show_fetch(ui.as_weak(), state_arc.clone(), host, name, req);
-            }
-        });
-    });
+/// AMD 版：首次启动提示「ROCm 推理尚未在 AMD 实机验证，失败会回退 Vulkan/CPU」。
+/// 确认或关闭后写入 settings.json 的 rocm_notice_ack，之后不再出现。
+pub(crate) fn maybe_show_rocm_notice(ui: &AppWindow, state: &Arc<Mutex<AppState>>) {
+    if update::edition() != "AMD" {
+        return;
+    }
+    let need = {
+        let st = lock(state);
+        st.settings.onboarded && !st.settings.rocm_notice_ack
+    };
+    if !need || ui.get_dialog_kind() != 0 || ui.get_onboard_show() {
+        return;
+    }
+    let hint_zh = "本版本是 AMD 版，但 AMD ROCm 推理还没有在 AMD 显卡实机上验证过。\n\n加载模型时如果 ROCm 不可用或出错，会自动回退到 Vulkan，再不行回退到 CPU——能跑，只是速度会慢一些，不会损坏模型和设置。\n\n如果用着正常，可以继续；如果遇到异常，把「日志」页连同显卡型号发给作者即可。";
+    let hint_en = "This is the AMD build, but AMD ROCm inference has not been verified on real AMD hardware yet.\n\nWhen loading a model, if ROCm is unavailable or fails it will fall back to Vulkan, then to CPU — it still runs, just slower, and it will not damage models or settings.\n\nIf it works fine, keep using it; if you hit problems, share the Logs page and your GPU model with the author.";
+    spawn_dialog_open(
+        ui,
+        state,
+        8,
+        "AMD ROCm 推理尚未实机验证",
+        "AMD ROCm inference not verified on real hardware",
+        hint_zh,
+        hint_en,
+        "",
+        "",
+        "",
+        false,
+    );
 }
+
+/// 首次「关闭窗口 ＝ 最小化到托盘」的发呆提示：在窗口里确认一次，确认后不再提示。
+pub(crate) fn show_tray_close_hint(ui: &AppWindow, state: &Arc<Mutex<AppState>>) {
+    if ui.get_dialog_kind() != 0 || ui.get_onboard_show() {
+        return;
+    }
+    let hint_zh = "关闭窗口后，程序不会退出，而是最小化到右下角系统托盘继续运行（Ollama 服务也不会停）。\n\n恢复窗口：双击右下角托盘图标，或右键托盘图标 →「显示面板」。\n彻底退出：右键托盘图标 →「退出」。\n\n点「确认并最小化到托盘」会记住这个选择，以后不再提示；点「取消」留在当前窗口。";
+    let hint_en = "Closing the window does not exit the app: it is minimized to the notification-area tray and keeps running (the Ollama service keeps running too).\n\nRestore the window: double-click the tray icon, or right-click it → \"Show panel\".\nQuit completely: right-click the tray icon → \"Exit\".\n\n\"Minimize to tray\" remembers this choice and will not ask again; \"Cancel\" keeps the window open.";
+    spawn_dialog_open(
+        ui,
+        state,
+        9,
+        "关闭窗口将最小化到托盘继续运行",
+        "Closing the window minimizes it to the tray",
+        hint_zh,
+        hint_en,
+        "",
+        "",
+        "",
+        false,
+    );
+}
+
 
 fn compute_recs(st: &mut AppState) {
     let name = st.selected.clone();
@@ -1168,7 +1255,7 @@ fn compute_recs(st: &mut AppState) {
         parallel, kv_prec, lim.usable_gb, lim.ram_avail_gb, lim.commit_avail_gb, vram_gb, size_gb, ci.cap, ci.source_en, note_en
     );
     let mut recs = Vec::new();
-    for (key, base_ctx, num_batch, base_predict, nz, ne, dz, de) in tier_defs {
+    for (key, base_ctx, num_batch, base_predict, nz, ne, _dz, _de) in tier_defs {
         let mut ctx = base_ctx.min(lim.ctx_max.max(512));
         let truncated = base_ctx > lim.ctx_max && lim.ctx_max >= 512;
         let mut blocked = !lim.model_fits || lim.ctx_max < 512;
@@ -1267,7 +1354,7 @@ fn render_recs(ui: &AppWindow, st: &AppState) {
             blocked: r.blocked,
         })
         .collect();
-    ui.set_recs(ModelRc::new(VecModel::from(rows)));
+    sync_rows(ui.get_recs(), rows, |m| ui.set_recs(m));
 }
 
 fn spawn_chat_options(st: &AppState, model: &str) -> serde_json::Map<String, Value> {
@@ -1375,7 +1462,7 @@ fn spawn_settings_task(
                     ui.set_notice(m.into());
                 }
                 Err(e) => {
-                    ui.set_notice(format!("{}: {}", l(en, "操作失败", "Failed"), e).into());
+                    ui.set_notice(format!("{}: {}", l(en, "操作失败", "Failed"), explain_error(en, &e)).into());
                 }
             }
         });
@@ -1449,6 +1536,26 @@ fn main() {
     let state = Arc::new(Mutex::new(AppState::new(initial)));
     let ui = Rc::new(AppWindow::new().expect("failed to create window"));
 
+    // 冷启动首帧：上面渲染时 PROBES_READY 仍是 false，只画缓存占位（不再同步起 tasklist/netstat/nvidia-smi）。
+    // 这里起一个后台线程把这些探测预热进缓存，完成后立刻让界面用真实数据再刷一次。
+    {
+        let ui_weak = ui.as_weak();
+        let state_c = state.clone();
+        std::thread::spawn(move || {
+            let port = lock(&state_c).settings.port();
+            settings::prewarm_proc_probes(port);
+            let _ = sysinfo::system_stat();
+            PROBES_READY.store(true, Ordering::Relaxed);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    let mut st = lock(&state_c);
+                    render_sidebar(&ui, &mut st);
+                    render_service(&ui, &mut st);
+                }
+            });
+        });
+    }
+
     // 关闭面板时是否顺带关掉 Ollama 服务（默认保留服务在后台跑）
 
     {
@@ -1493,6 +1600,8 @@ fn main() {
 
     // 首次启动引导（看完后写入 settings.json 的 onboarded，之后不再出现）
     ui.set_onboard_show(!lock(&state).settings.onboarded);
+    // AMD 版：首次启动的 ROCm 未实机验证提示（引导看完后才弹）
+    maybe_show_rocm_notice(&ui, &state);
 
     // 标题栏 / 任务栏缩略图的图标：用 exe 内嵌的应用图标（不是系统默认窗口图标）
     #[cfg(target_os = "windows")]
@@ -1692,7 +1801,7 @@ fn main() {
                 let en = lock(&state_w).settings.en;
                 match act {
                     tray::TrayAction::Show => {
-                        ui.show();
+                        let _ = ui.show();
                         ui.window().set_minimized(false);
                         restore_window_geometry(&state_w);
                         #[cfg(target_os = "windows")]
@@ -1743,5 +1852,33 @@ fn main() {
     logging::info(&format!("panel exiting (run_res={})", if run_res.is_ok() { "ok" } else { "err" }));
     if run_res.is_err() {
         logging::error("Slint event loop failed");
+    }
+}
+
+#[cfg(test)]
+mod retry_plan_tests {
+    use super::*;
+
+    #[test]
+    fn retry_plan_puts_failed_model_first() {
+        let mut q = vec!["llama3:8b".to_string(), "qwen3:0.6b".to_string()];
+        let plan = pull_retry_plan("deepseek-r1:7b", &mut q);
+        assert_eq!(plan, vec!["deepseek-r1:7b", "llama3:8b", "qwen3:0.6b"]);
+        assert_eq!(q.len(), 3);
+    }
+
+    #[test]
+    fn retry_plan_does_not_duplicate_existing_entry() {
+        let mut q = vec!["qwen3:0.6b".to_string(), "llama3:8b".to_string()];
+        let plan = pull_retry_plan("qwen3:0.6b", &mut q);
+        assert_eq!(plan, vec!["qwen3:0.6b", "llama3:8b"]);
+        assert_eq!(q.len(), 2);
+    }
+
+    #[test]
+    fn retry_plan_keeps_rest_of_queue_intact() {
+        let mut q: Vec<String> = Vec::new();
+        let plan = pull_retry_plan("qwen3:0.6b", &mut q);
+        assert_eq!(plan, vec!["qwen3:0.6b"]);
     }
 }

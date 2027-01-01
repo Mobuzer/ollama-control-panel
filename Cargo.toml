@@ -1,6 +1,6 @@
 [package]
 name = "ollama-control-panel"
-version = "1.2.2"
+version = "1.3.0"
 edition = "2021"
 build = "build.rs"
 description = "Native Ollama Control Panel (Rust + Slint)"

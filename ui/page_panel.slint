@@ -154,7 +154,7 @@ export component PagePanel inherits Rectangle {
                                         cross-axis-alignment: center;
                                         Btn { label: root.en ? "Download & run installer" : "下载并运行安装程序"; primary: true; active: !root.panel-busy && !root.panel-checking; clicked => { root.panel-update-start(); } }
                                     }
-                                    HintText { text: root.en ? "The panel checks this project's GitHub Releases for its own updates. It downloads the installer matching this edition, verifies SHA-256 and then launches the setup wizard." : "面板会从本项目的 GitHub Releases 检查自身更新：按当前版本（CPU / NVIDIA / AMD）匹配安装程序，下载并校验 SHA-256 后启动安装向导。"; }
+                                    HintText { text: root.en ? "The panel checks this project's GitHub Releases for its own updates. It downloads the installer matching the current edition, verifies SHA-256 and then launches the setup wizard." : "面板会从本项目的 GitHub Releases 检查自身更新：自动匹配当前版本的安装程序，下载并校验 SHA-256 后启动安装向导。"; }
                                 }
                             }
 

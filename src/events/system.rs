@@ -122,58 +122,31 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
     let ui_c = ui.clone();
     let state_c = state.clone();
     ui.on_engine_update_start(move || {
-        let (settings_clone, cancel, en, busy) = {
-            let mut st = lock(&state_c);
-            if st.engine_busy {
-                return;
-            }
-            st.engine_busy = true;
-            st.engine_progress = 0.0;
-            st.engine_cancel = Arc::new(AtomicBool::new(false));
-            st.engine_msg = l(st.settings.en, "准备更新内置引擎…", "Preparing engine update…");
-            (st.settings.clone(), st.engine_cancel.clone(), st.settings.en, true)
+        // 已经确认是最新版本时，不直接开始下载约 1.7GB 的官方包，先弹确认框（用户可能只是想修复重装）
+        let (already_latest, latest) = {
+            let st = lock(&state_c);
+            let cur = st.version.trim().trim_start_matches('v').to_string();
+            let latest = st.latest_version.trim().trim_start_matches('v').to_string();
+            let same = !cur.is_empty() && !latest.is_empty() && cur == latest;
+            (same, latest)
         };
-        ui_c.set_engine_busy(busy);
-        ui_c.set_engine_progress(0.0);
-        ui_c.set_engine_update_msg(l(en, "准备更新内置引擎…", "Preparing engine update…").into());
-        let ui_weak = ui_c.as_weak();
-        let state_t = state_c.clone();
-        thread::spawn(move || {
-            let ui_p = ui_weak.clone();
-            let res = engine::update_engine(&settings_clone, &cancel, |msg, ratio| {
-                let uw = ui_p.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = uw.upgrade() {
-                        ui.set_engine_progress(ratio.clamp(0.0, 1.0));
-                        ui.set_engine_update_msg(msg.clone().into());
-                    }
-                });
-            });
-            let snap = take_snapshot(&lock(&state_t).settings);
-            post(ui_weak, state_t, move |ui, st, _| {
-                st.engine_busy = false;
-                st.engine_progress = if res.is_ok() { 1.0 } else { st.engine_progress };
-                apply_snapshot(ui, st, snap);
-                let en = st.settings.en;
-                match res {
-                    Ok(exe) => {
-                        st.engine_msg = l(en, &format!("内置引擎已更新：{}", exe.display()), &format!("Bundled engine updated: {}", exe.display()));
-                        ui.set_engine_update_msg(st.engine_msg.clone().into());
-                        ui.set_notice(l(en, "内置引擎更新完成", "Bundled engine updated").into());
-                    }
-                    Err(e) => {
-                        if e.contains("取消") || e.eq_ignore_ascii_case("cancelled") {
-                            st.engine_msg = l(en, "已取消更新，原引擎未改动", "Update cancelled; engine unchanged");
-                        } else {
-                            st.engine_msg = format!("{}: {e}", l(en, "更新失败", "Update failed"));
-                        }
-                        ui.set_engine_update_msg(st.engine_msg.clone().into());
-                        ui.set_notice(st.engine_msg.clone().into());
-                    }
-                }
-                render_all(ui, st);
-            });
-        });
+        if already_latest {
+            spawn_dialog_open(
+                &ui_c,
+                &state_c,
+                10,
+                "重新下载并更新引擎？",
+                "Re-download and update the engine?",
+                &format!("当前引擎已是最新版本 v{latest}。重新更新会重新下载官方引擎包（约 1.7GB）并覆盖内置引擎，确定继续吗？"),
+                &format!("The engine is already on the latest version v{latest}. Re-updating downloads the official package again (about 1.7 GB) and overwrites the bundled engine. Continue?"),
+                "",
+                "",
+                "",
+                false,
+            );
+            return;
+        }
+        start_engine_update(&ui_c, &state_c);
     });
 }
 
@@ -282,17 +255,27 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                             }
                         } else {
                             st.panel_asset = None;
-                            st.panel_msg = l(
-                                en,
-                                &format!("已是最新版本 v{cur}"),
-                                &format!("Already up to date (v{cur})"),
-                            );
+                            let online = info.tag.trim().to_string();
+                            if !online.is_empty() && !update::same_version(&online, cur) {
+                                // 线上最新比当前运行的版本还低：本地是尚未发布的开发版，不必更新
+                                st.panel_msg = l(
+                                    en,
+                                    &format!("当前 v{cur} 高于线上最新 {online}（本地未发布版本），无需更新"),
+                                    &format!("Current v{cur} is ahead of the latest release {online} (local unreleased build); no update needed"),
+                                );
+                            } else {
+                                st.panel_msg = l(
+                                    en,
+                                    &format!("已是最新版本 v{cur}"),
+                                    &format!("Already up to date (v{cur})"),
+                                );
+                            }
                         }
                     }
                     Err(e) => {
                         st.panel_has_update = false;
                         st.panel_asset = None;
-                        st.panel_msg = e;
+                        st.panel_msg = explain_error(en, &e);
                     }
                 }
                 ui.set_notice(st.panel_msg.clone().into());
@@ -380,7 +363,7 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                         if e.contains("取消") || e.eq_ignore_ascii_case("cancelled") {
                             st.panel_msg = l(en, "已取消下载，未改动当前程序", "Download cancelled; current app unchanged");
                         } else {
-                            st.panel_msg = format!("{}: {e}", l(en, "更新失败", "Update failed"));
+                            st.panel_msg = format!("{}: {}", l(en, "更新失败", "Update failed"), explain_error(en, &e));
                         }
                     }
                 }
@@ -390,4 +373,60 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
         });
     });
 }
+}
+
+/// 后台下载并更新内置引擎（由「下载并更新引擎」按钮或 kind 10 确认框触发）。
+pub(super) fn start_engine_update(ui_c: &Rc<AppWindow>, state_c: &Arc<Mutex<AppState>>) {
+    let (settings_clone, cancel, en, busy) = {
+        let mut st = lock(state_c);
+        if st.engine_busy {
+            return;
+        }
+        st.engine_busy = true;
+        st.engine_progress = 0.0;
+        st.engine_cancel = Arc::new(AtomicBool::new(false));
+        st.engine_msg = l(st.settings.en, "准备更新内置引擎…", "Preparing engine update…");
+        (st.settings.clone(), st.engine_cancel.clone(), st.settings.en, true)
+    };
+    ui_c.set_engine_busy(busy);
+    ui_c.set_engine_progress(0.0);
+    ui_c.set_engine_update_msg(l(en, "准备更新内置引擎…", "Preparing engine update…").into());
+    let ui_weak = ui_c.as_weak();
+    let state_t = state_c.clone();
+    thread::spawn(move || {
+        let ui_p = ui_weak.clone();
+        let res = engine::update_engine(&settings_clone, &cancel, |msg, ratio| {
+            let uw = ui_p.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = uw.upgrade() {
+                    ui.set_engine_progress(ratio.clamp(0.0, 1.0));
+                    ui.set_engine_update_msg(msg.clone().into());
+                }
+            });
+        });
+        let snap = take_snapshot(&lock(&state_t).settings);
+        post(ui_weak, state_t, move |ui, st, _| {
+            st.engine_busy = false;
+            st.engine_progress = if res.is_ok() { 1.0 } else { st.engine_progress };
+            apply_snapshot(ui, st, snap);
+            let en = st.settings.en;
+            match res {
+                Ok(exe) => {
+                    st.engine_msg = l(en, &format!("内置引擎已更新：{}", exe.display()), &format!("Bundled engine updated: {}", exe.display()));
+                    ui.set_engine_update_msg(st.engine_msg.clone().into());
+                    ui.set_notice(l(en, "内置引擎更新完成", "Bundled engine updated").into());
+                }
+                Err(e) => {
+                    if e.contains("取消") || e.eq_ignore_ascii_case("cancelled") {
+                        st.engine_msg = l(en, "已取消更新，原引擎未改动", "Update cancelled; engine unchanged");
+                    } else {
+                        st.engine_msg = format!("{}: {}", l(en, "更新失败", "Update failed"), explain_error(en, &e));
+                    }
+                    ui.set_engine_update_msg(st.engine_msg.clone().into());
+                    ui.set_notice(st.engine_msg.clone().into());
+                }
+            }
+            render_all(ui, st);
+        });
+    });
 }

@@ -5,6 +5,7 @@ use std::net::{TcpListener, UdpSocket};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -69,6 +70,12 @@ pub struct Settings {
     /// 是否已经看过首次启动引导
     #[serde(default)]
     pub onboarded: bool,
+    /// 是否已经确认过 AMD 版「ROCm 尚未实机验证」提示
+    #[serde(default)]
+    pub rocm_notice_ack: bool,
+    /// 是否已经确认过「关闭窗口=最小化到托盘」提示
+    #[serde(default)]
+    pub tray_close_hint_ack: bool,
     /// 上次关闭时的窗口位置与大小（物理像素，0 表示未记录）
     #[serde(default)]
     pub win_x: i32,
@@ -116,6 +123,8 @@ impl Default for Settings {
             model_sort: 0,
             autostart_minimized: false,
             onboarded: false,
+            rocm_notice_ack: false,
+            tray_close_hint_ack: false,
             win_x: 0,
             win_y: 0,
             win_w: 0,
@@ -404,30 +413,6 @@ pub fn find_engine_exe(settings: &Settings) -> Option<PathBuf> {
     cands.into_iter().next()
 }
 
-pub fn find_ollama_app_exe(engine: Option<&Path>) -> Option<PathBuf> {
-    if let Some(exe) = engine {
-        if let Some(dir) = exe.parent() {
-            let app = dir.join("ollama app.exe");
-            if app.is_file() {
-                return Some(app);
-            }
-        }
-    }
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
-    let local = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| format!("{home}\\AppData\\Local"));
-    for base in [
-        PathBuf::from(&local).join("Programs").join("Ollama"),
-        PathBuf::from(r"C:\Program Files\Ollama"),
-        PathBuf::from(r"C:\Program Files (x86)\Ollama"),
-    ] {
-        let app = base.join("ollama app.exe");
-        if app.is_file() {
-            return Some(app);
-        }
-    }
-    None
-}
-
 pub fn process_running(image: &str) -> bool {
     let mut cmd = Command::new("tasklist");
     cmd.args(["/FI", &format!("IMAGENAME eq {image}"), "/FO", "CSV", "/NH"]);
@@ -440,7 +425,86 @@ pub fn process_running(image: &str) -> bool {
     false
 }
 
+// ---- 侧栏刷新用的短缓存 ----
+// tasklist / netstat 每次调用要 50~150ms，而 render_service 会在轮询和每次点击后跑一遍；
+// 以前每次重绘都要现起两个 tasklist + 一个 netstat，界面偶发卡顿。这里缓存 1.2 秒，
+// 启动/停止动作会主动清缓存，所以不会影响“点完马上看到变化”。
+const SIDEBAR_CACHE_TTL: Duration = Duration::from_millis(1200);
+static PROC_CACHE: OnceLock<Mutex<std::collections::HashMap<String, (Instant, bool)>>> = OnceLock::new();
+static PORT_CACHE: OnceLock<Mutex<Option<(Instant, u16, Option<(String, u32)>)>>> = OnceLock::new();
+
+pub fn process_running_cached(image: &str) -> bool {
+    let cache = PROC_CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    if let Ok(g) = cache.lock() {
+        if let Some((at, v)) = g.get(image) {
+            if at.elapsed() < SIDEBAR_CACHE_TTL {
+                return *v;
+            }
+        }
+    }
+    let v = process_running(image);
+    if let Ok(mut g) = cache.lock() {
+        g.insert(image.to_string(), (Instant::now(), v));
+    }
+    v
+}
+
+pub fn port_owner_cached(port: u16) -> Option<(String, u32)> {
+    let cache = PORT_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(g) = cache.lock() {
+        if let Some((at, p, v)) = g.as_ref() {
+            if *p == port && at.elapsed() < SIDEBAR_CACHE_TTL {
+                return v.clone();
+            }
+        }
+    }
+    let v = port_owner(port);
+    if let Ok(mut g) = cache.lock() {
+        *g = Some((Instant::now(), port, v.clone()));
+    }
+    v
+}
+
+pub fn invalidate_proc_caches() {
+    if let Some(c) = PROC_CACHE.get() {
+        if let Ok(mut g) = c.lock() {
+            g.clear();
+        }
+    }
+    if let Some(c) = PORT_CACHE.get() {
+        if let Ok(mut g) = c.lock() {
+            *g = None;
+        }
+    }
+}
+
+/// 首次开窗用：只读缓存、绝不起进程；没有缓存返回 None（界面先画占位，后台预热完再刷）。
+pub fn process_running_peek(image: &str) -> Option<bool> {
+    let cache = PROC_CACHE.get()?;
+    let g = cache.lock().ok()?;
+    g.get(image).map(|(_, v)| *v)
+}
+
+/// `port_owner_cached` 的只读版：外层 None = 还没探测过，Some(v) = 缓存结果（v 可能是 None）。
+pub fn port_owner_peek(port: u16) -> Option<Option<(String, u32)>> {
+    let cache = PORT_CACHE.get()?;
+    let g = cache.lock().ok()?;
+    match g.as_ref() {
+        Some((_, p, v)) if *p == port => Some(v.clone()),
+        _ => None,
+    }
+}
+
+/// 后台预热启动首屏要用到的进程 / 端口探测（结果写入缓存，不碰界面）。
+pub fn prewarm_proc_probes(port: u16) {
+    let running = process_running_cached("ollama.exe") || process_running_cached("ollama app.exe");
+    if running {
+        let _ = port_owner_cached(port);
+    }
+}
+
 pub fn stop_ollama() {
+    invalidate_proc_caches();
     crate::logging::info("stop_ollama: taskkill ollama app.exe / ollama.exe");
     for image in ["ollama app.exe", "ollama.exe"] {
         let mut cmd = Command::new("taskkill");
@@ -455,9 +519,11 @@ pub fn stop_ollama() {
         }
         thread::sleep(Duration::from_millis(300));
     }
+    invalidate_proc_caches();
 }
 
 pub fn start_ollama(settings: &Settings) -> Result<(), String> {
+    invalidate_proc_caches();
     let engine = find_engine_exe(settings).ok_or_else(|| {
         if settings.en { "ollama.exe not found; set its path in Settings".to_string() } else { "没找到 ollama.exe，请在设置里指定路径".to_string() }
     })?;
@@ -795,6 +861,52 @@ mod tests {
     }
 
     #[test]
+    fn migrate_edge_cases_are_idempotent() {
+        // 空 host 回默认
+        let s = parse_settings_text(r#"{"schema_version":0,"host":"   "}"#).unwrap();
+        assert_eq!(s.host, "http://127.0.0.1:11434");
+        assert_eq!(s.schema_version, SETTINGS_SCHEMA_VERSION);
+        // 裸 host:port 补 http:// 并去掉首尾空白
+        let s1 = parse_settings_text(r#"{"host":" 192.168.1.9:11434 "}"#).unwrap();
+        assert_eq!(s1.host, "http://192.168.1.9:11434");
+        assert_eq!(s1.port(), 11434);
+        // 重复迁移结果不变（幂等）
+        let s2 = migrate(s1.clone());
+        assert_eq!(s2.host, s1.host);
+        assert_eq!(s2.schema_version, SETTINGS_SCHEMA_VERSION);
+        // 已是 https:// 的地址保持原样
+        let s3 = parse_settings_text(r#"{"host":"https://gpu-box.local:11500"}"#).unwrap();
+        assert_eq!(s3.host, "https://gpu-box.local:11500");
+        assert_eq!(s3.port(), 11500);
+    }
+
+    #[test]
+    fn migrate_preserves_new_fields_and_ignores_unknown() {
+        // 老配置（无 schema_version）升级时不能丢掉后来新增的字段、参数表与自定义排序，也不能因未知键报错
+        let raw = r#"{
+            "host": "127.0.0.1:11434",
+            "rocm_notice_ack": true,
+            "tray_close_hint_ack": true,
+            "onboarded": true,
+            "model_params": {"qwen3:8b": {"num_ctx": "4096"}},
+            "model_order": ["b", "a"],
+            "model_sort": 5,
+            "unknown_future_key": {"x": 1}
+        }"#;
+        let s = parse_settings_text(raw).unwrap();
+        assert!(s.rocm_notice_ack);
+        assert!(s.tray_close_hint_ack);
+        assert!(s.onboarded);
+        assert_eq!(s.model_params["qwen3:8b"]["num_ctx"], "4096");
+        assert_eq!(s.model_order, vec!["b".to_string(), "a".to_string()]);
+        assert_eq!(s.model_sort, 5);
+        assert_eq!(s.schema_version, SETTINGS_SCHEMA_VERSION);
+        // 来自更高版本的配置不被降级改写版本号
+        let future = parse_settings_text(r#"{"schema_version":99,"host":"http://127.0.0.1:11434"}"#).unwrap();
+        assert_eq!(future.schema_version, 99);
+    }
+
+    #[test]
     fn import_rejects_unrelated_json() {
         assert!(parse_settings_text(r#"{"hello":"world"}"#).is_err());
         assert!(parse_settings_text("[1,2,3]").is_err());
@@ -823,6 +935,29 @@ mod tests {
         assert!(json.contains("\"schema_version\""));
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.schema_version, SETTINGS_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn notice_acks_default_off_and_survive_roundtrip() {
+        // 老配置里没有这两个字段：默认都是 false（提示还会出现一次）
+        let old = parse_settings_text(r#"{"schema_version":2,"host":"http://127.0.0.1:11434"}"#).unwrap();
+        assert!(!old.rocm_notice_ack);
+        assert!(!old.tray_close_hint_ack);
+        // 确认后写 true，再读回来还是 true
+        let mut s = Settings::default();
+        s.rocm_notice_ack = true;
+        s.tray_close_hint_ack = true;
+        let back = parse_settings_text(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(back.rocm_notice_ack);
+        assert!(back.tray_close_hint_ack);
+    }
+
+    #[test]
+    fn tray_close_hint_defaults_to_asking_once() {
+        // 托盘关闭默认开，且首次关闭必须提示（ack 默认 false）
+        let s = Settings::default();
+        assert!(s.tray_on_close);
+        assert!(!s.tray_close_hint_ack);
     }
 }
 

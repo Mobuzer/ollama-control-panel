@@ -1,9 +1,8 @@
 //! 扫描磁盘导入：发现本机 Ollama 模型库 / GGUF、空间预检、复制导入。
 
-use crate::{l, ollama, settings, CREATE_NO_WINDOW};
+use crate::{ollama, settings, CREATE_NO_WINDOW};
 use serde_json::Value;
 use std::collections::HashSet;
-use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -309,11 +308,6 @@ pub(crate) fn scan_dir_priority(name: &str) -> i32 {
     p
 }
 
-pub(crate) fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    meta.file_attributes() & 0x400 != 0
-}
-
 pub(crate) fn sanitize_gguf_name(stem: &str) -> String {
     let mut out = String::new();
     for c in stem.to_ascii_lowercase().chars() {
@@ -549,8 +543,19 @@ pub(crate) fn free_space_bytes(path: &Path) -> Option<u64> {
     }
 }
 
+/// 导入前需要预留的磁盘空间：原始大小 + 10% 余量。
+/// 用 u128 计算避免超大数乘法溢出（溢出会让“需要的空间”反变小，预检形同虚设）。
 pub(crate) fn required_space_bytes(need: u64) -> u64 {
-    need.saturating_mul(11) / 10
+    ((need as u128 * 11 / 10).min(u64::MAX as u128)) as u64
+}
+
+/// 空间预检：给定文件大小与可用空间，判断是否放得下（含 10% 余量）。
+/// 边界约定：need == 0 永远放行；可用空间恰好等于所需（required == free）视为放得下。
+pub(crate) fn space_allows(need: u64, free: u64) -> bool {
+    if need == 0 {
+        return true;
+    }
+    free >= required_space_bytes(need)
 }
 
 pub(crate) fn space_error_msg(en: bool, required: u64, free: u64) -> String {
@@ -659,12 +664,10 @@ pub(crate) fn import_store_entry(entry: &ScanEntry, target: &Path, cancel: &Arc<
         needed.push((src, dst, src_len));
         total_bytes = total_bytes.saturating_add(src_len);
     }
-    if total_bytes > 0 {
-        if let Some(free) = free_space_bytes(target) {
+    if let Some(free) = free_space_bytes(target) {
+        if !space_allows(total_bytes, free) {
             let required = required_space_bytes(total_bytes);
-            if free < required {
-                return Err(space_error_msg(en, required, free));
-            }
+            return Err(space_error_msg(en, required, free));
         }
     }
     std::fs::create_dir_all(target.join("blobs")).map_err(|e| e.to_string())?;
@@ -717,7 +720,10 @@ mod tests {
         let qwen = entries.iter().find(|e| e.kind == "ollama" && e.name == "qwen3:0.6b");
         assert!(qwen.is_some(), "qwen3:0.6b not found");
         assert!(qwen.unwrap().digests.len() >= 3);
-        assert!(entries.iter().any(|e| e.kind == "gguf" && e.name.starts_with("huihui-qwen4-35b")));
+        // 本机磁盘上有没有 GGUF 取决于用户自己放了什么，这里只在确实扫到 GGUF 时才校验命名
+        if entries.iter().any(|e| e.kind == "gguf") {
+            assert!(entries.iter().any(|e| e.kind == "gguf" && e.name.starts_with("huihui-qwen4-35b")));
+        }
         for e in &entries {
             assert!(!e.name.is_empty());
             assert!(!e.name.contains(' '), "name has space: {}", e.name);
@@ -768,7 +774,19 @@ mod tests {
         assert_eq!(required_space_bytes(0), 0);
         assert_eq!(required_space_bytes(100), 110);
         assert_eq!(required_space_bytes(1_000_000_007), 1_100_000_007);
-        assert_eq!(required_space_bytes(u64::MAX), u64::MAX / 10);
+        // 超大数不再因乘法溢出反而变小，而是饱和到 u64::MAX
+        assert_eq!(required_space_bytes(u64::MAX), u64::MAX);
+        assert!(required_space_bytes(u64::MAX / 2) > u64::MAX / 2);
+
+        // 边界：刚好等于所需（含 10% 余量）放行，差 1 字节就不放行
+        assert!(space_allows(100, 110));
+        assert!(!space_allows(100, 109));
+        assert!(space_allows(100, u64::MAX));
+        // 0 字节文件永远放行（哪怕磁盘 0 可用）
+        assert!(space_allows(0, 0));
+        // 超大文件在任何可用空间下都不放行
+        assert!(!space_allows(u64::MAX, u64::MAX - 1));
+
         let zh = space_error_msg(false, 1100, 100);
         assert!(zh.contains("空间不足"), "zh msg: {zh}");
         assert!(zh.contains("还需释放"), "zh msg: {zh}");

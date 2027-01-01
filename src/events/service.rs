@@ -9,32 +9,53 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
     let ui_c = ui.clone();
     let state_c = state.clone();
     ui.on_svc_start(move || {
-        let (settings_clone, en) = {
-            let st = lock(&state_c);
-            (st.settings.clone(), st.settings.en)
-        };
-        // 服务还不在线、端口又被别的程序占着：直接说清楚是谁占的，不白白等 45 秒超时
-        let host = settings_clone.effective_host();
-        let port = settings_clone.port();
-        if ollama::http_json(&host, "GET", "/api/version", None).is_err() && !settings::port_free(port) {
-            if let Some((image, pid)) = settings::port_owner(port) {
-                let is_ollama = image.eq_ignore_ascii_case("ollama.exe") || image.eq_ignore_ascii_case("ollama app.exe");
-                if !is_ollama {
-                    let msg = if en {
-                        format!("Port {port} is in use by {image} (PID {pid}); choose another port on the Service page")
-                    } else {
-                        format!("端口 {port} 被 {image}（PID {pid}）占用，请在「服务」页换一个端口")
-                    };
-                    logging::warn(&msg);
-                    ui_c.set_notice(msg.into());
-                    return;
-                }
-            }
-        }
+        let settings_clone = lock(&state_c).settings.clone();
+        // 探测放到后台：服务还不在线、端口又被别的程序占着时，直接说清楚是谁占的，不白白等超时也不卡界面
         let ui_weak = ui_c.as_weak();
         let state_t = state_c.clone();
-        spawn_settings_task(ui_weak, state_t, settings_clone.clone(), settings_clone, false, "Ollama 已启动".into(), "Ollama started".into(), "正在启动 Ollama…".into(), "Starting Ollama…".into());
-        let _ = en;
+        thread::spawn(move || {
+            let en = settings_clone.en;
+            let host = settings_clone.effective_host();
+            let port = settings_clone.port();
+            if ollama::http_json(&host, "GET", "/api/version", None).is_err() && !settings::port_free(port) {
+                if let Some((image, pid)) = settings::port_owner(port) {
+                    let is_ollama = image.eq_ignore_ascii_case("ollama.exe") || image.eq_ignore_ascii_case("ollama app.exe");
+                    if !is_ollama {
+                        let msg = if en {
+                            format!("Port {port} is in use by {image} (PID {pid}); choose another port on the Service page")
+                        } else {
+                            format!("端口 {port} 被 {image}（PID {pid}）占用，请在「服务」页换一个端口")
+                        };
+                        logging::warn(&msg);
+                        let u = ui_weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = u.upgrade() {
+                                ui.set_notice(msg.into());
+                            }
+                        });
+                        return;
+                    }
+                }
+            }
+            let u = ui_weak.clone();
+            let st2 = state_t.clone();
+            let s2 = settings_clone.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = u.upgrade() {
+                    spawn_settings_task(
+                        ui.as_weak(),
+                        st2,
+                        s2.clone(),
+                        s2,
+                        false,
+                        "Ollama 已启动".into(),
+                        "Ollama started".into(),
+                        "正在启动 Ollama…".into(),
+                        "Starting Ollama…".into(),
+                    );
+                }
+            });
+        });
     });
 }
 

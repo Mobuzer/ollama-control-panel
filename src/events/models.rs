@@ -3,6 +3,32 @@
 use crate::*;
 use std::rc::Rc;
 
+/// Ollama 会把不带标签的名称规范成 `name:latest`。改名/复制后应返回实际存在的模型名；
+/// 若目标名与当前列表都不匹配（列表延迟刷新等），退回原始输入名。
+pub(crate) fn canonical_model_name(candidate: &str, names: &[String]) -> String {
+    if names.iter().any(|n| n == candidate) {
+        return candidate.to_string();
+    }
+    let latest = format!("{candidate}:latest");
+    if names.iter().any(|n| n == &latest) {
+        return latest;
+    }
+    candidate.to_string()
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::canonical_model_name;
+
+    #[test]
+    fn canonical_resolves_latest_tag() {
+        let names = vec!["qwen25-test:latest".to_string(), "qwen2.5:0.5b".to_string()];
+        assert_eq!(canonical_model_name("qwen25-test", &names), "qwen25-test:latest");
+        assert_eq!(canonical_model_name("qwen2.5:0.5b", &names), "qwen2.5:0.5b");
+        assert_eq!(canonical_model_name("missing", &names), "missing");
+    }
+}
+
 pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
 
 {
@@ -81,31 +107,51 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
     let ui_c = ui.clone();
     let state_c = state.clone();
     ui.on_batch_unload(move || {
-        let mut st = lock(&state_c);
-        let host = st.settings.effective_host();
-        let en = st.settings.en;
-        let names: Vec<String> = st.checked.iter().cloned().collect();
-        if names.is_empty() {
-            return;
-        }
-        let mut ok = 0usize;
-        let mut last_err = String::new();
-        for n in &names {
-            match ollama::unload_model(&host, n) {
-                Ok(()) => ok += 1,
-                Err(e) => last_err = e,
+        let (host, en, names) = {
+            let mut st = lock(&state_c);
+            if st.batch_busy {
+                return;
             }
-        }
-        st.checked.clear();
-        let msg = if last_err.is_empty() {
-            l(en, &format!("已卸下 {} 个模型", ok), &format!("Unloaded {} model(s)", ok))
-        } else {
-            format!("{}: {last_err}", l(en, "批量卸下部分失败", "Batch unload failed"))
+            let names: Vec<String> = st.checked.iter().cloned().collect();
+            if names.is_empty() {
+                return;
+            }
+            st.batch_busy = true;
+            (st.settings.effective_host(), st.settings.en, names)
         };
-        ui_c.set_notice(msg.into());
-        drop(st);
-        refresh_async_soon(&ui_c, &state_c, false);
-        render_sidebar(&ui_c, &mut lock(&state_c));
+        ui_c.set_notice(
+            l(
+                en,
+                &format!("正在卸下 {} 个模型…", names.len()),
+                &format!("Unloading {} model(s)…", names.len()),
+            )
+            .into(),
+        );
+        let ui_weak = ui_c.as_weak();
+        let state_t = state_c.clone();
+        thread::spawn(move || {
+            let mut ok = 0usize;
+            let mut last_err = String::new();
+            for n in &names {
+                match ollama::unload_model(&host, n) {
+                    Ok(()) => ok += 1,
+                    Err(e) => last_err = e,
+                }
+            }
+            post(ui_weak, state_t, move |ui, st, state_arc| {
+                st.batch_busy = false;
+                st.checked.clear();
+                let en = st.settings.en;
+                let msg = if last_err.is_empty() {
+                    l(en, &format!("已卸下 {} 个模型", ok), &format!("Unloaded {} model(s)", ok))
+                } else {
+                    format!("{}: {last_err}", l(en, "批量卸下部分失败", "Batch unload failed"))
+                };
+                ui.set_notice(msg.into());
+                render_sidebar(ui, st);
+                refresh_async_soon(ui, &state_arc, false);
+            });
+        });
     });
 }
 
@@ -113,19 +159,41 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
     let ui_c = ui.clone();
     let state_c = state.clone();
     ui.on_batch_delete(move || {
-        let mut st = lock(&state_c);
-        let host = st.settings.effective_host();
-        let en = st.settings.en;
-        let names: Vec<String> = st.checked.iter().cloned().collect();
-        if names.is_empty() {
-            return;
-        }
-        let mut ok = 0usize;
-        let mut last_err = String::new();
-        for n in &names {
-            match ollama::delete_model(&host, n) {
-                Ok(()) => {
-                    ok += 1;
+        let (host, en, names) = {
+            let mut st = lock(&state_c);
+            if st.batch_busy {
+                return;
+            }
+            let names: Vec<String> = st.checked.iter().cloned().collect();
+            if names.is_empty() {
+                return;
+            }
+            st.batch_busy = true;
+            (st.settings.effective_host(), st.settings.en, names)
+        };
+        ui_c.set_notice(
+            l(
+                en,
+                &format!("正在删除 {} 个模型…", names.len()),
+                &format!("Deleting {} model(s)…", names.len()),
+            )
+            .into(),
+        );
+        let ui_weak = ui_c.as_weak();
+        let state_t = state_c.clone();
+        thread::spawn(move || {
+            let mut deleted: Vec<String> = Vec::new();
+            let mut last_err = String::new();
+            for n in &names {
+                match ollama::delete_model(&host, n) {
+                    Ok(()) => deleted.push(n.clone()),
+                    Err(e) => last_err = e,
+                }
+            }
+            let snap = take_snapshot(&lock(&state_t).settings);
+            post(ui_weak, state_t, move |ui, st, state_arc| {
+                st.batch_busy = false;
+                for n in &deleted {
                     st.settings.model_params.remove(n);
                     st.settings.model_caps.remove(n);
                     st.settings.model_order.retain(|x| x != n);
@@ -141,20 +209,21 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                         st.show_error.clear();
                     }
                 }
-                Err(e) => last_err = e,
-            }
-        }
-        let _ = settings::save_settings(&st.settings);
-        st.checked.clear();
-        let msg = if last_err.is_empty() {
-            l(en, &format!("已删除 {} 个模型", ok), &format!("Deleted {} model(s)", ok))
-        } else {
-            format!("{}: {last_err}", l(en, "批量删除部分失败", "Batch delete failed"))
-        };
-        ui_c.set_notice(msg.into());
-        drop(st);
-        refresh_async_soon(&ui_c, &state_c, false);
-        render_all(&ui_c, &mut lock(&state_c));
+                let _ = settings::save_settings(&st.settings);
+                st.checked.clear();
+                apply_snapshot(ui, st, snap);
+                let en = st.settings.en;
+                let ok = deleted.len();
+                let msg = if last_err.is_empty() {
+                    l(en, &format!("已删除 {} 个模型", ok), &format!("Deleted {} model(s)", ok))
+                } else {
+                    format!("{}: {last_err}", l(en, "批量删除部分失败", "Batch delete failed"))
+                };
+                ui.set_notice(msg.into());
+                render_all(ui, st);
+                refresh_async_soon(ui, &state_arc, false);
+            });
+        });
     });
 }
 
@@ -405,6 +474,14 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
             if kind == 7 {
                 ui_c.set_set_lan(false);
             }
+            // 关掉 AMD 提示也算看过，下次不再打扰
+            if kind == 8 {
+                let mut st = lock(&state_c);
+                if !st.settings.rocm_notice_ack {
+                    st.settings.rocm_notice_ack = true;
+                    let _ = settings::save_settings(&st.settings);
+                }
+            }
             close_dialog(&ui_c, &state_c);
         }
     });
@@ -464,6 +541,7 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                 set_status(l(en, if kind == 2 { "正在复制…" } else { "正在改名…" }, if kind == 2 { "Copying…" } else { "Renaming…" }));
                 let from = selected.clone();
                 thread::spawn(move || {
+                    let mut canonical_name = String::new();
                     let res = if kind == 2 {
                         ollama::copy_model(&host, &from, &name)
                     } else {
@@ -471,29 +549,43 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                     };
                     let snap = take_snapshot(&lock(&state_t).settings);
                     let mut settings_updated = false;
-                    if res.is_ok() && kind == 3 {
+                    if res.is_ok() {
+                        // Ollama 会把不带标签的名称规范成 `name:latest`，设置项与选中项必须用规范名，否则改名/复制后参数与能力覆盖会失配。
+                        let names: Vec<String> = ollama::list_models(&host)
+                            .map(|ms| ms.into_iter().map(|m| m.name).collect())
+                            .unwrap_or_default();
+                        let canonical = canonical_model_name(&name, &names);
                         let mut st = lock(&state_t);
-                        if let Some(v) = st.settings.model_params.remove(&from) {
-                            st.settings.model_params.insert(name.clone(), v);
+                        if let Some(v) = st.settings.model_params.get(&from).cloned() {
+                            st.settings.model_params.insert(canonical.clone(), v);
+                            if kind == 3 {
+                                st.settings.model_params.remove(&from);
+                            }
                             settings_updated = true;
                         }
-                        if let Some(v) = st.settings.model_caps.remove(&from) {
-                            st.settings.model_caps.insert(name.clone(), v);
+                        if let Some(v) = st.settings.model_caps.get(&from).cloned() {
+                            st.settings.model_caps.insert(canonical.clone(), v);
+                            if kind == 3 {
+                                st.settings.model_caps.remove(&from);
+                            }
                             settings_updated = true;
                         }
-                        if st.settings.last_model == from {
-                            st.settings.last_model = name.clone();
-                            settings_updated = true;
-                        }
-                        if st.settings.chat_model == from {
-                            st.settings.chat_model = name.clone();
-                            settings_updated = true;
+                        if kind == 3 {
+                            if st.settings.last_model == from {
+                                st.settings.last_model = canonical.clone();
+                                settings_updated = true;
+                            }
+                            if st.settings.chat_model == from {
+                                st.settings.chat_model = canonical.clone();
+                                settings_updated = true;
+                            }
                         }
                         if settings_updated {
                             let _ = settings::save_settings(&st.settings);
                         }
+                        canonical_name = canonical;
                     }
-                    let want = if res.is_ok() { Some(name.clone()) } else { None };
+                    let want = if res.is_ok() { Some(canonical_name.clone()) } else { None };
                     post(ui_weak, state_t, move |ui, st, state_arc| {
                         st.dialog_busy = false;
                         ui.set_dialog_busy(false);
@@ -503,9 +595,9 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                         match res {
                             Ok(()) => {
                                 if kind == 2 {
-                                    ui.set_notice(l(en, &format!("已复制为 {name}"), &format!("Copied to {name}")).into());
+                                    ui.set_notice(l(en, &format!("已复制为 {canonical_name}"), &format!("Copied to {canonical_name}")).into());
                                 } else {
-                                    ui.set_notice(l(en, &format!("已改名为 {name}"), &format!("Renamed to {name}")).into());
+                                    ui.set_notice(l(en, &format!("已改名为 {canonical_name}"), &format!("Renamed to {canonical_name}")).into());
                                 }
                                 if let Some(w) = want {
                                     if st.models.iter().any(|m| m.name == w) {
@@ -525,7 +617,7 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                                 render_all(ui, st);
                             }
                             Err(e) => {
-                                ui.set_notice(format!("{}: {e}", l(en, "操作失败", "Failed")).into());
+                                ui.set_notice(format!("{}: {}", l(en, "操作失败", "Failed"), explain_error(en, &e)).into());
                                 render_all(ui, st);
                             }
                         }
@@ -640,7 +732,7 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                                 return;
                             }
                             Err(e) => {
-                                ui.set_dialog_status(format!("{}: {e}", l(en, "导入失败", "Import failed")).into());
+                                ui.set_dialog_status(format!("{}: {}", l(en, "导入失败", "Import failed"), explain_error(en, &e)).into());
                                 render_all(ui, st);
                             }
                         }
@@ -697,6 +789,34 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
                     });
                 });
             }
+            8 => {
+                // AMD ROCm 提示：点「我知道了」= 已读，不再出现
+                {
+                    let mut st = lock(&state_c);
+                    st.settings.rocm_notice_ack = true;
+                    let _ = settings::save_settings(&st.settings);
+                }
+                close_dialog(&ui_c, &state_c);
+            }
+            9 => {
+                // 首次「关闭窗口 = 最小化到托盘」提示：确认后记住并真的缩到托盘
+                {
+                    let mut st = lock(&state_c);
+                    st.settings.tray_close_hint_ack = true;
+                    let _ = settings::save_settings(&st.settings);
+                }
+                close_dialog(&ui_c, &state_c);
+                save_window_geometry(&state_c);
+                let _ = ui_c.hide();
+                #[cfg(target_os = "windows")]
+                tray::notify_hidden();
+            }
+            10 => {
+                // 引擎已是最新版本时的「重新下载并更新」确认框
+                let _ = en;
+                close_dialog(&ui_c, &state_c);
+                super::system::start_engine_update(&ui_c, &state_c);
+            }
             _ => {}
         }
     });
@@ -752,21 +872,22 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
         let orig = param_original(def, &raw, &ci);
         let v = val.trim().to_string();
         if key == "num_ctx" {
-            if let Ok(n) = v.parse::<u64>() {
+            if v.parse::<u64>().is_ok() {
                 let stat = sysinfo::system_stat();
                 let size_bytes = model_by_name(&st.models, &name).map(|m| m.size).unwrap_or(0);
                 let lim = hw_ctx_limit(st.show.as_ref(), size_bytes, &ci, &st.settings, &stat);
-                let cap = if lim.model_fits && lim.ctx_max >= 512 { lim.ctx_max } else { 0 };
-                if n < 512 || n > cap {
+                if let Err(rej) = check_num_ctx_save(&v, lim.model_fits, lim.ctx_max) {
                     let en = st.settings.en;
-                    let msg = if cap == 0 {
-                        l(en, "可用内存不足，无法保存这个上下文设置", "Not enough usable memory; this context value was not saved")
-                    } else {
-                        l(
+                    let msg = match rej {
+                        NumCtxReject::NoMemory => {
+                            l(en, "可用内存不足，无法保存这个上下文设置", "Not enough usable memory; this context value was not saved").to_string()
+                        }
+                        NumCtxReject::OutOfRange { n, cap } => l(
                             en,
                             &format!("上下文 {} 超过当前硬件允许的上限 {}（可用 {:.1} GB），未保存", n, cap, lim.usable_gb),
                             &format!("Context {} exceeds the hardware limit {} (usable {:.1} GB); not saved", n, cap, lim.usable_gb),
                         )
+                        .to_string(),
                     };
                     drop(st);
                     ui_c.set_notice(msg.into());
@@ -965,6 +1086,10 @@ pub(crate) fn start_pull(ui: &AppWindow, state: &Arc<Mutex<AppState>>, name: Str
         let mut progress_buf = (0.0f32, String::new());
         let ui_weak2 = ui_weak.clone();
         let res = ollama::pull_model(&host, &name_for_thread, &cancel, |p| {
+            // 已点「取消」：保留「正在取消…」提示，不让后续进度文本把它冲掉
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             if p.completed.saturating_sub(last_done) > 0 && last_tick.elapsed().as_secs_f64() > 0.4 {
                 let dt = last_tick.elapsed().as_secs_f64();
                 speed = p.completed.saturating_sub(last_done) as f64 / dt;
@@ -1003,6 +1128,8 @@ pub(crate) fn start_pull(ui: &AppWindow, state: &Arc<Mutex<AppState>>, name: Str
         let settings_clone = lock(&state_t).settings.clone();
         let snap = take_snapshot(&settings_clone);
         post(ui_weak, state_t, move |ui, st, state_arc| {
+            // 注意：post 回调执行期间状态锁由 post 持有，这里只能通过 `st` 访问状态，
+            // 不能再 lock(&state_arc)（同一把非重入锁会自锁，界面会永久未响应）。
             st.dialog_busy = false;
             ui.set_dialog_busy(false);
             apply_snapshot(ui, st, snap);
@@ -1010,20 +1137,20 @@ pub(crate) fn start_pull(ui: &AppWindow, state: &Arc<Mutex<AppState>>, name: Str
             let en = st.settings.en;
             match res {
                 Ok(()) => {
-                    let next = {
-                        let mut s2 = lock(&state_arc);
-                        if s2.pull_queue.is_empty() {
-                            None
-                        } else {
-                            Some(s2.pull_queue.remove(0))
-                        }
-                    };
+                    let next = if st.pull_queue.is_empty() { None } else { Some(st.pull_queue.remove(0)) };
                     match next {
                         Some(nx) => {
                             ui.set_dialog_status(
                                 l(en, &format!("下载完成：{name}；队列继续：{nx}"), &format!("Pulled {name}; next in queue: {nx}")).into(),
                             );
-                            start_pull(ui, &state_arc.clone(), nx);
+                            // start_pull 自己会加锁，必须等 post 回调返回、锁释放后的下一轮事件循环再启动
+                            let uw = ui.as_weak();
+                            let state_next = state_arc.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = uw.upgrade() {
+                                    start_pull(&ui, &state_next, nx);
+                                }
+                            });
                         }
                         None => {
                             ui.set_dialog_kind(0);
@@ -1032,13 +1159,31 @@ pub(crate) fn start_pull(ui: &AppWindow, state: &Arc<Mutex<AppState>>, name: Str
                     }
                 }
                 Err(e) => {
-                    if let Ok(mut s2) = state_arc.try_lock() {
-                        s2.pull_queue.clear();
-                    }
                     if e.contains("取消") || e.eq_ignore_ascii_case("cancelled") {
+                        // 用户主动取消：按原设计清空剩下的队列，进度条复位
+                        st.pull_queue.clear();
+                        ui.set_dialog_progress(0.0);
                         ui.set_dialog_status(l(en, "已取消", "Cancelled").into());
                     } else {
-                        ui.set_dialog_status(format!("{}: {e}", l(en, "下载失败", "Pull failed")).into());
+                        // 断网 / 服务端错误：不清队列，把失败的模型放回队首，
+                        // 输入框填回「失败模型 + 队列剩余」，再点「确认」即可重试
+                        let plan = pull_retry_plan(&name, &mut st.pull_queue);
+                        let total = plan.len();
+                        ui.set_dialog_input(plan.join(", ").into());
+                        ui.set_dialog_progress(0.0);
+                        let why = explain_error(en, &e);
+                        ui.set_dialog_status(
+                            l(
+                                en,
+                                &format!(
+                                    "下载中断：{why}\n点「确认」重试，队列还剩 {total} 项。（短暂断网时 Ollama 会在同一次下载里自动续传；重启过程序或手动取消后重新下载会从头开始）"
+                                ),
+                                &format!(
+                                    "Interrupted: {why}\nClick Confirm to retry; {total} item(s) left in queue. (Ollama resumes within the same download after brief dropouts; after an app restart or manual cancel it starts over.)"
+                                ),
+                            )
+                            .into(),
+                        );
                     }
                 }
             }
@@ -1182,7 +1327,7 @@ fn start_scan_import(ui: &AppWindow, state: &Arc<Mutex<AppState>>, idx: usize) {
             let mut pre_err: Option<String> = None;
             if let Some(f) = free {
                 let required = required_space_bytes(need);
-                if need > 0 && f < required {
+                if !space_allows(need, f) {
                     pre_err = Some(space_error_msg(en, required, f));
                 }
             }
@@ -1219,7 +1364,7 @@ fn start_scan_import(ui: &AppWindow, state: &Arc<Mutex<AppState>>, idx: usize) {
             let status = match &res {
                 Ok(()) => l(en, &format!("已导入：{}", entry.name), &format!("Imported {}", entry.name)).to_string(),
                 Err(e) if e == "cancelled" => l(en, "已取消", "Cancelled").to_string(),
-                Err(e) => format!("{}: {e}", l(en, "导入失败", "Import failed")),
+                Err(e) => format!("{}: {}", l(en, "导入失败", "Import failed"), explain_error(en, &e)),
             };
             ui.set_dialog_status(status.into());
             if ok {

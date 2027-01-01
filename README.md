@@ -2,11 +2,11 @@
 
 **A lightweight, portable, native Windows GUI for Ollama — written in Rust + Slint.** No Node.js, no browser shell, and no separate Ollama installation required: the official Ollama engine is bundled and stays inside the app folder.
 
-[**Download v1.2.2 — NVIDIA installer (recommended)**](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-NVIDIA-installer.exe) · [All releases](../../releases) · [中文说明](#ollama-控制面板)
+[**Download v1.3.0 — NVIDIA installer (recommended)**](../../releases/download/v1.3.0/OllamaControlPanel-v1.3.0-NVIDIA-installer.exe) · [All releases](../../releases) · [中文说明](#ollama-控制面板)
 
 ![Ollama Control Panel main window](assets/screenshot-main.png)
 
-**Why this one:** native desktop UI (not an Electron/browser wrapper), portable folder layout, built-in official Ollama engine, model library, per-model parameter recommendations with hard memory limits, local chat, logs, and both panel and engine update channels — for Windows 10 / 11 x64. The NVIDIA installer is currently unsigned, so Windows SmartScreen may show “Unknown publisher”; verify the download against `SHA256SUMS.txt` on the release page.
+**Why this one:** native desktop UI (not an Electron/browser wrapper), portable folder layout, built-in official Ollama engine, model library, per-model parameter recommendations with hard memory limits, local chat, logs, and both panel and engine update channels — for Windows 10 / 11 x64. The NVIDIA installer is currently unsigned, so Windows SmartScreen may show “Unknown publisher”: click **More info → Run anyway**, and verify the download against `SHA256SUMS.txt` on the release page with `(Get-FileHash .\OllamaControlPanel-v1.3.0-NVIDIA-installer.exe -Algorithm SHA256).Hash`.
 
 ---
 
@@ -14,7 +14,7 @@
 
 轻量、便携的 Windows **Ollama 图形化管理面板**，使用 **Rust + Slint** 原生界面编写，不依赖浏览器 / Edge 外壳、Node.js 或系统安装的 Ollama。程序、内置官方 Ollama 引擎、模型与设置都放在同一个文件夹里；默认模型目录为程序目录下的 `models\`，删除文件夹即清理干净。
 
-> 当前发布版本：**v1.2.2**（2026-12-27）· Windows 10 / 11 x64
+> 当前发布版本：**v1.3.0**（2027-01-01）· Windows 10 / 11 x64
 
 ## 参数推荐界面
 
@@ -26,11 +26,11 @@
 
 | 版本 | 适合的机器 | 下载 |
 | --- | --- | --- |
-| **NVIDIA 版（v1.2.2，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [安装程序](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-NVIDIA-installer.exe) · [便携包](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-NVIDIA-portable.zip) |
-| **CPU 版（v1.2.2，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-CPU-installer.exe) · [便携包](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-CPU-portable.zip) |
-| **AMD 版（v1.2.2，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-AMD-installer.exe) · [便携包](../../releases/download/v1.2.2/OllamaControlPanel-v1.2.2-AMD-portable.zip) |
+| **NVIDIA 版（v1.3.0，最新）** | NVIDIA 显卡；CPU + Vulkan + CUDA 12 / CUDA 13 | [安装程序](../../releases/download/v1.3.0/OllamaControlPanel-v1.3.0-NVIDIA-installer.exe) · [便携包](../../releases/download/v1.3.0/OllamaControlPanel-v1.3.0-NVIDIA-portable.zip) |
+| **CPU 版（v1.3.0，最新）** | 所有 Windows x64 电脑；CPU + Vulkan 通用，体积最小 | [安装程序](../../releases/download/v1.3.0/OllamaControlPanel-v1.3.0-CPU-installer.exe) · [便携包](../../releases/download/v1.3.0/OllamaControlPanel-v1.3.0-CPU-portable.zip) |
+| **AMD 版（v1.3.0，最新）** | 受支持的 AMD 显卡；CPU + Vulkan + ROCm 7.1 | [安装程序](../../releases/download/v1.3.0/OllamaControlPanel-v1.3.0-AMD-installer.exe) · [便携包](../../releases/download/v1.3.0/OllamaControlPanel-v1.3.0-AMD-portable.zip) |
 
-> v1.2.2 三版齐发：每版同时提供 **安装程序 exe** 与 **便携包 zip**（均内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）。
+> v1.3.0 三版齐发：每版同时提供 **安装程序 exe** 与 **便携包 zip**（均内含面板 exe、对应版本的 Ollama v0.40.26 引擎、说明与许可）。
 
 体积参考：CPU 版约 43 MB（解压后约 114 MB）；AMD 版约 384 MB（解压后约 1.6 GB，引擎含 ROCm 7.1）；NVIDIA 版约 1.7 GB（解压后约 2.5 GB，引擎含 CUDA 12 / 13）。
 
@@ -39,15 +39,32 @@
 - **AMD 版**包含官方 ROCm 7.1（`rocm_v7_1`）运行时；不被 ROCm 支持的显卡会自动回退 Vulkan / CPU。⚠️ AMD 版已验证引擎可启动到 API 0.40.26、面板可拉起引擎并回退 Vulkan / CPU，**尚未在 AMD 实机完成 ROCm 推理验证**。
 - 三个版本可以安装到不同目录共存（安装程序使用各自的目录、快捷方式与卸载项）。
 
+### 安装前必读：SmartScreen 拦截与 SHA-256 校验
+
+安装程序**没有做商业代码签名**（个人项目没有购买证书），所以 Windows 10 / 11 第一次运行几乎一定会拦一下：
+
+1. 双击安装程序 → 出现「已保护你的电脑 / Windows protected your PC」→ 点 **「更多信息」** → **「仍要运行」**。
+2. 如果不放心，先核对指纹：打开 PowerShell，把下面这一行复制进去回车（把文件名换成你实际下载的那个），
+   ```powershell
+   (Get-FileHash .\OllamaControlPanel-v1.3.0-NVIDIA-installer.exe -Algorithm SHA256).Hash
+   ```
+   输出的 64 位十六进制串，应该和该 Release 页面附件 `SHA256SUMS.txt` 里**同一个文件名**后面那串完全一致；对不上就别装，重新下载。
+3. 校验无误后再点「仍要运行」即可，之后系统会记住。
+
+> 这一步没有技术手段能绕过（除非买代码签名证书）；把校验做得「复制一行就能对」是目前最省事的做法。
+
 ## 安装程序与便携包的区别
 
-- **安装程序 exe**：选择安装目录 → 写入文件 → 创建桌面 / 开始菜单快捷方式 → 在系统「应用和卸载」中注册 → 可选装完即启动。默认安装到 `%LocalAppData%\Programs\Ollama 控制面板 <NVIDIA/AMD/CPU> 版`；若已装过同版本类型（v1.0 / v1.1），安装程序会自动识别原安装目录并原位升级。卸载默认保留 `models\` 与 `data\`，取消勾选可彻底删除。
+- **安装程序 exe**：选择安装目录 → 写入文件 → 创建桌面 / 开始菜单快捷方式 → 在系统「应用和卸载」中注册 → 可选装完即启动。默认安装到 `%LocalAppData%\Programs\Ollama 控制面板 <NVIDIA/AMD/CPU> 版`；若已装过同版本类型（v1.0 – v1.2.2），安装程序会自动识别原安装目录并原位升级。卸载默认保留 `models\` 与 `data\`，取消勾选可彻底删除。支持 `/S` 静默安装与 `/D=目录` 指定安装路径。
 - **便携包 zip**：解压后直接运行文件夹里的 `Ollama控制面板.exe`，不写注册表、不创建快捷方式；移动整个文件夹即可迁移，删除文件夹即可清理。
 
 ## 特性
 
 - **原生界面**：Rust + Slint 自绘无边框窗口，支持中 / EN 一键切换（模型名不翻译），无浏览器内核依赖。
 - **首次启动引导**：第一次打开时显示 3 步上手卡片（服务 → 模型库 → 对话），可直接「先看看模型库」或「知道了，开始使用」；看完写入 `onboarded`，之后不再弹出。
+- **AMD 版 ROCm 提示**：AMD 版首次启动会弹一次「ROCm 推理尚未在 AMD 实机验证，失败会自动回退 Vulkan / CPU」提示，点「我知道了」写入 `rocm_notice_ack`，之后不再出现。
+- **首次关闭窗口的托盘提示**：第一次点窗口关闭（默认「关闭 = 最小化到托盘」）不会直接消失，而是先弹窗口内确认条说明「关闭后仍在托盘运行、怎么恢复、怎么彻底退出」；点「确认并最小化到托盘」写入 `tray_close_hint_ack`，之后关闭直接最小化不再提示。
+- **拉取中断可续**：拉取模型时断网或服务端报错**不会清空下载队列**，对话框会填回「失败模型 + 队列剩余」，点「确认」即从断点继续（Ollama 会复用已下载的分片，队列里剩下的接着下）；只有手动「取消」才清空队列。
 - **自带引擎，开箱可用**：内置官方 Ollama v0.40.26 引擎（CPU 版 CPU + Vulkan；NVIDIA 版加 CUDA 12 / 13；AMD 版加 ROCm 7.1），后台静默拉起 `ollama serve`，无控制台黑框；若本机同端口已有服务则直接复用。
 - **模型库**：列表与搜索、详情、载入 / 卸下、复制、改名、删除、Pull 下载（进度条、取消、已用时与剩余时间 ETA）、排序（默认 / 名称 / 大小 / 修改时间 / 已加载优先 / 自定义，选择会存盘）、导入本地 GGUF、**扫描磁盘导入**（查找本机已有 Ollama 模型库和 GGUF 文件，复制到本程序 `models\`，源文件保持不变；导入前按目标盘 1.1 倍所需空间预检，空间不足会直接拦住并提示需释放多少）。
 - **单模型参数**：每个模型独立保存参数；修改行标记原值并可单项还原、全部还原；参数推荐只针对当前模型（省显存 / 均衡·推荐 / 满血三档），并按可用内存、提交额度、模型 KV 参数、KV 精度与并发数硬钳制，显示预计占用 / 可用内存，超限档位标红不可应用，手动填写超限也无法保存。
@@ -57,8 +74,8 @@
 - **日志与排错**：引擎 stdout/stderr 实时落盘到 `data\logs\engine.log`（超过 10 MB 自动滚到 `engine.prev.log`），面板自身动作写到 `panel.log`；日志页分文件展示、可刷新/导出/打开目录，并提供「引擎详细日志（OLLAMA_DEBUG=1）」开关。全局崩溃兜底：任何 panic 都会写 `data\logs\crash-*.log`，下次启动时提示。端口被其它程序占用时直接提示占用进程名与 PID，并引导到「服务」页换端口。
 - **面板**：窗口与外观（「关闭窗口时最小化到系统托盘」、**窗口位置与大小记忆**——打开时回到上次位置和尺寸；深色 / 浅色主题在标题栏右上角切换）、下载位置、面板自身更新、配置导出 / 导入（`settings.json`，导入后自动重启引擎，失败回滚）。
 - **两条更新链路**：
-  1. **面板自身更新渠道**：在「面板 → 面板更新」中检查本仓库的 GitHub Releases；按当前运行版本（CPU / NVIDIA / AMD）匹配对应的安装程序资产，下载并校验 SHA-256 后启动安装向导完成更新。GitHub API 匿名额度受限时会自动回退读取公开发布页与 `SHA256SUMS.txt`。不会不提示就替换文件。
-  2. **内置 Ollama 引擎更新**：在「引擎」中跟随官方 `ollama/ollama` 发布更新内置引擎，带 SHA-256 校验、保留当前版本的 CUDA / ROCm 运行时、原子切换与失败回滚；「引擎程序位置」可指定其它 `ollama.exe`。
+  1. **面板自身更新渠道**：在「面板 → 面板更新」中检查本仓库的 GitHub Releases；按当前运行版本（CPU / NVIDIA / AMD）匹配对应的安装程序资产，下载并校验 SHA-256 后启动安装向导完成更新。GitHub API 匿名额度受限时会自动回退读取公开发布页与 `SHA256SUMS.txt`。不会不提示就替换文件。网络中断时自动重试（最多 3 次），并从已下载的部分文件断点续传。
+  2. **内置 Ollama 引擎更新**：在「引擎」中跟随官方 `ollama/ollama` 发布更新内置引擎，带 SHA-256 校验、保留当前版本的 CUDA / ROCm 运行时、原子切换与失败回滚；「引擎程序位置」可指定其它 `ollama.exe`。下载中断自动重试（最多 3 次）并从断点续传。
 
 ## 使用
 
@@ -117,11 +134,11 @@ licenses\   Slint 许可文本
 
 ## 验证情况
 
-- **CPU 版**：v1.2.2 已验证 CPU + Vulkan 引擎可被面板拉起（API 0.40.26）；v1.1.0 已验证安装程序 / 卸载程序、静默安装与卸载流程及本地推理。
+- **CPU 版**：v1.3.0 在 Windows 10 x64 环境通过 40 项单元测试（0 告警）并验证内置 Ollama 0.40.26 引擎、模型下载/取消、模型载入/卸下与对话真实回复；v1.2.2 已验证 CPU + Vulkan 引擎可被面板拉起（API 0.40.26）；v1.1.0 已验证安装程序 / 卸载程序、静默安装与卸载流程及本地推理。
 - **NVIDIA 版**：在 NVIDIA GeForce RTX 5060 Ti（16 GB，驱动 621.47）实机验证 `qwen3:0.6b` 全层 offload 到 CUDA 推理（日志显示 `library=CUDA compute=12.0 libdirs=ollama,cuda_v13`）。
-- **AMD 版**：本机无 AMD 显卡；v1.2.2 已验证引擎可启动到 API 0.40.26、面板可拉起自带引擎并正确回退 Vulkan / CPU，未做 ROCm 实机推理验证。
+- **AMD 版**：本机无 AMD 显卡；v1.3.0 已验证引擎可启动到 API 0.40.26、面板可拉起自带引擎并正确回退 Vulkan / CPU，并增加首次启动说明；仍未做 ROCm 实机推理验证。
 - **升级验证（v1.2.0 / v1.2.1）**：实测 v1.0.0 与 v1.1.0 的 CPU 版安装 → 用 v1.2.0 安装程序覆盖升级（含不带 `/dir` 自动识别原目录）→ 注册表显示版本更新为 1.2.0、`models\` / `data\` 保留、旧 `settings.json` 自动迁移到 schema v2 并生成 `settings.v0.bak.json` 备份、卸载后程序文件与卸载注册表项清理干净。
-- v1.2.2 安装程序与便携包均未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
+- v1.3.0 安装程序与便携包均未做商业代码签名；Windows SmartScreen 可能显示“未知发布者”，请核对 Release 资产与 `SHA256SUMS.txt`。
 
 ## 许可
 
@@ -131,6 +148,19 @@ licenses\   Slint 许可文本
 - 界面使用 Slint 框架（GPL / 免版税 / 商业多许可），当前发行包按 GPL 兼容方式使用，许可文本见 `licenses\Slint\`。如将来改为闭源分发或上架应用商店，需要切换到 Slint 相应的免版税或商业许可。
 
 ## 更新日志
+
+### v1.3.0（2027-01-01）
+
+**体验加固与稳定性**
+
+- AMD 版首次启动弹一次 ROCm 未实机验证说明（回退 Vulkan → CPU），确认后不再提示。
+- 首次关闭窗口先在窗口内确认一次（说明托盘运行、恢复与彻底退出方式），确认后不再提示。
+- 拉取模型中断不清空下载队列，可点确认从断点续跑；下载中「取消」按钮保持可用。
+- 对话框自动聚焦输入框并支持 Enter 确认；复制 / 改名后按 `name:latest` 规范化回填，能力与参数一并迁移。
+- 局域网访问确认框写明本机 IP 与放行网段。
+- 引擎更新与面板安装包下载最多重试 3 次并断点续传；常见底层错误翻译为可操作提示。
+- 界面卡顿治理：轮询缓存与增量更新、冷启动首帧不阻塞、后台批量操作；编译告警清零，单元测试扩到 40 项。
+- README 增加「安装前必读」SmartScreen 放行步骤与 SHA-256 校验命令；详见 `RELEASE_NOTES.md`。
 
 ### v1.2.2（2026-12-27）
 

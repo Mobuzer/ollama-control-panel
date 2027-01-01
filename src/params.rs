@@ -182,6 +182,7 @@ pub(crate) fn model_meta_u64(obj: &serde_json::Map<String, Value>, arch: &str, s
 }
 
 #[derive(Clone, Copy, Default)]
+#[allow(dead_code)] // layers/heads_kv/key_dim/value_dim 仅单测断言使用
 pub(crate) struct KvSpec {
     pub(crate) blocks: u64,
     pub(crate) layers: u64,
@@ -307,6 +308,33 @@ pub(crate) fn param_original(def: &ParamDef, raw: &BTreeMap<String, String>, ci:
     }
     let v = raw.get(def.key).cloned().unwrap_or_else(|| def.def.to_string());
     normalize_param_value(def.key, &v)
+}
+
+/// 保存上下文参数前的拦截结果。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum NumCtxReject {
+    /// 当前硬件可用内存装不下（cap == 0）
+    NoMemory,
+    /// 超出当前硬件允许的上限
+    OutOfRange { n: u64, cap: u64 },
+}
+
+/// 校验用户输入并准备保存的 num_ctx：小于 512 或超过硬件上限一律拒绝保存。
+/// 非数字输入不在这里拦（与旧行为一致：原样展示，模型侧再兜底）。
+pub(crate) fn check_num_ctx_save(raw: &str, model_fits: bool, ctx_max: u64) -> Result<(), NumCtxReject> {
+    let Ok(n) = raw.trim().parse::<u64>() else {
+        return Ok(());
+    };
+    let cap = if model_fits && ctx_max >= 512 { ctx_max } else { 0 };
+    if n < 512 || n > cap {
+        if cap == 0 {
+            Err(NumCtxReject::NoMemory)
+        } else {
+            Err(NumCtxReject::OutOfRange { n, cap })
+        }
+    } else {
+        Ok(())
+    }
 }
 
 pub(crate) fn auto_caps(show: Option<&Value>, model: Option<&ollama::ModelInfo>) -> [bool; 3] {
@@ -504,5 +532,28 @@ mod tests {
         assert_eq!(param_original(mmap, &raw2, &ci), "0");
         raw2.insert("temperature".to_string(), " 1.15 ".to_string());
         assert_eq!(param_original(temp, &raw2, &ci), "1.15");
+    }
+
+    #[test]
+    fn num_ctx_save_boundaries() {
+        // 正常范围：512 ~ 硬件上限（含两端）都放行
+        assert_eq!(check_num_ctx_save("512", true, 8192), Ok(()));
+        assert_eq!(check_num_ctx_save("8192", true, 8192), Ok(()));
+        assert_eq!(check_num_ctx_save(" 4096 ", true, 8192), Ok(()));
+        // 低于下限 / 超过上限（只多 1）拒绝保存，并回报上限值
+        assert_eq!(check_num_ctx_save("511", true, 8192), Err(NumCtxReject::OutOfRange { n: 511, cap: 8192 }));
+        assert_eq!(check_num_ctx_save("0", true, 8192), Err(NumCtxReject::OutOfRange { n: 0, cap: 8192 }));
+        assert_eq!(check_num_ctx_save("8193", true, 8192), Err(NumCtxReject::OutOfRange { n: 8193, cap: 8192 }));
+        // 模型装不下 / 上限本身低于 512：一律按内存不足拒绝
+        assert_eq!(check_num_ctx_save("4096", false, 8192), Err(NumCtxReject::NoMemory));
+        assert_eq!(check_num_ctx_save("4096", true, 511), Err(NumCtxReject::NoMemory));
+        // 非数字不在这里拦（沿用旧行为）
+        assert_eq!(check_num_ctx_save("abc", true, 8192), Ok(()));
+        assert_eq!(check_num_ctx_save("", true, 8192), Ok(()));
+        // 超大数字也不 panic、按超限拒绝
+        assert_eq!(
+            check_num_ctx_save("18446744073709551615", true, 8192),
+            Err(NumCtxReject::OutOfRange { n: u64::MAX, cap: 8192 })
+        );
     }
 }

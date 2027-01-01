@@ -13,7 +13,6 @@ use std::time::Duration;
 
 type Hwnd = isize;
 
-const SWP_NOSIZE: u32 = 0x0001;
 const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;

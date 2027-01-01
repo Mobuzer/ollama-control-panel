@@ -41,6 +41,7 @@ extern "system" {
 }
 
 /// 拿到手就一直留着，进程退出时系统自动回收
+#[allow(dead_code)]
 pub struct Guard(isize);
 
 fn wide(s: &str) -> Vec<u16> {

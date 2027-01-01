@@ -7,12 +7,31 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
 
 {
     let state_c = state.clone();
+    let ui_weak = ui.as_weak();
     ui.window().on_close_requested(move || {
-        let (stop, tray_on) = {
+        let (stop, tray_on, hint_ack, dialog_kind, onboard) = {
             let st = lock(&state_c);
-            (st.settings.stop_engine_on_close, st.settings.tray_on_close)
+            let ui_ref = match ui_weak.upgrade() {
+                Some(u) => u,
+                None => return slint::CloseRequestResponse::HideWindow,
+            };
+            (
+                st.settings.stop_engine_on_close,
+                st.settings.tray_on_close,
+                st.settings.tray_close_hint_ack,
+                ui_ref.get_dialog_kind(),
+                ui_ref.get_onboard_show(),
+            )
         };
         if tray_on {
+            // 第一次关闭：先在窗口里说清楚「关闭 = 最小化到托盘」，
+            // 用户点「确认并最小化到托盘」才真的隐藏，之后不再提示。
+            if !hint_ack && dialog_kind == 0 && !onboard {
+                if let Some(u) = ui_weak.upgrade() {
+                    crate::show_tray_close_hint(&u, &state_c);
+                }
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
             logging::info("close requested -> hidden to tray");
             save_window_geometry(&state_c);
             #[cfg(target_os = "windows")]
@@ -104,6 +123,8 @@ pub(crate) fn bind(ui: &Rc<AppWindow>, state: &Arc<Mutex<AppState>>) {
         if target >= 0 {
             ui_c.invoke_set_tab(target);
         }
+        // 引导看完后，AMD 版再补一次 ROCm 未实机验证提示
+        crate::maybe_show_rocm_notice(&ui_c, &state_c);
     });
 }
 }
